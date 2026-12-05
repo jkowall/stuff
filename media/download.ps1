@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Download audio/video from YouTube or SoundCloud.
+    Download audio/video from YouTube, SoundCloud, or Internet Archive.
 
 .EXAMPLE
     .\download.ps1 https://youtu.be/XXXX
@@ -8,6 +8,11 @@
     .\download.ps1 https://youtu.be/XXXX -MaxHeight 2160
     .\download.ps1 -RefreshCookies                  # re-export cookies from your browser
     .\download.ps1 -RefreshCookies -Browser chrome
+.EXAMPLE
+    .\download.ps1 https://archive.org/details/gd1991-04-07.149563.sbd.miller.flac2496
+    Internet Archive media goes to Downloads under the item identifier. By default,
+    the script prefers public originals and falls back to public derivatives.
+    Use -Mode Mp3 or -Mode Video to limit item downloads without converting files.
 #>
 param (
     [Parameter(Position = 0)]
@@ -87,6 +92,99 @@ function Invoke-YtDlp([string[]]$ytArgs) {
     return [int]$LASTEXITCODE
 }
 
+function Test-ArchiveFile([string]$path, $file) {
+    if ($file.sha1) {
+        return (Get-FileHash -LiteralPath $path -Algorithm SHA1 -ErrorAction Stop).Hash -eq $file.sha1
+    }
+    return $file.size -and (Get-Item -LiteralPath $path -ErrorAction Stop).Length -eq [long]$file.size
+}
+
+function Save-InternetArchiveMedia([uri]$itemUri) {
+    $ErrorActionPreference = 'Stop'
+    if ($itemUri.AbsolutePath -notmatch '^/(details|download)/([a-z0-9][a-z0-9_.-]*)(?:/(.*))?$') {
+        throw 'Use an Internet Archive item or file URL under /details/ or /download/.'
+    }
+    $itemId = $Matches[2]
+    $filename = if ($Matches[1] -eq 'download' -and $Matches[3]) {
+        [uri]::UnescapeDataString($Matches[3])
+    }
+    $item = Invoke-RestMethod -Uri "https://archive.org/metadata/$itemId" -TimeoutSec 30
+    $publicFiles = $item.files | Where-Object { $_.name -and $_.private -ne 'true' }
+    $downloadBase = "https://archive.org/download/$itemId"
+    $dataServer = $item.workable_servers | Where-Object { $_ -match '^ia[0-9]+(?:\.[a-z]{2})?\.archive\.org$' } |
+        Select-Object -First 1
+    if ($dataServer -and $item.dir -match "^/[0-9]+/items/$([regex]::Escape($itemId))$") {
+        $downloadBase = "https://$dataServer$($item.dir)"
+    }
+
+    if ($filename) {
+        $files = @($publicFiles | Where-Object { $_.name -ceq $filename })
+    } else {
+        $audio = '\.(mp3|flac|shn|wav|aiff?|aifc|m4a|aac|ogg|opus|wma)$'
+        $video = '\.(mp4|m4v|webm|mkv|mov|ogv|avi|mpeg|mpg|wmv|m2ts|mxf)$'
+        $extension = switch ($Mode) {
+            'Mp3' { '\.mp3$' }
+            'Video' { $video }
+            default { "$audio|$video" }
+        }
+        # The Archive names the source file in each derivative's original field.
+        $files = @($publicFiles | Where-Object { $_.name -match $extension } |
+            Group-Object { if ($_.original) { $_.original } else { $_.name } } |
+            ForEach-Object {
+                $_.Group | Sort-Object -Property @(
+                    @{ Expression = { $_.source -ne 'original' } }
+                    @{ Expression = { $_.name -notmatch '\.(mp3|mp4)$' } }
+                    'name'
+                ) | Select-Object -First 1
+            } | Sort-Object name)
+    }
+    if (-not $files) { throw "No matching public files are available for '$itemId'." }
+
+    Require-Tool curl.exe
+    $downloads = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' `
+        -Name '{374DE290-123F-4565-9164-39C4925E467B}' -ErrorAction SilentlyContinue
+    if (-not $downloads) { $downloads = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads' }
+    $folder = Join-Path ([Environment]::ExpandEnvironmentVariables($downloads)) $itemId
+
+    foreach ($file in $files) {
+        $parts = $file.name -split '/'
+        foreach ($part in @($itemId) + $parts) {
+            if (-not $part -or $part.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0 -or
+                $part -match '[ .]$|^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') {
+                throw "Archive path is incompatible with Windows. Item '$itemId', file '$($file.name)'."
+            }
+        }
+        $target = Join-Path $folder ($parts -join '\')
+        $parent = Split-Path -Path $target -Parent
+        [void][IO.Directory]::CreateDirectory($parent)
+        $overwrite = Test-Path -LiteralPath $target
+        if ($overwrite) {
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw "Expected a file at '$target'." }
+            if (Test-ArchiveFile $target $file) {
+                Write-Host "Already verified: $($file.name)"
+                continue
+            }
+            if (-not $Force -and (Read-Host "Overwrite '$target'? (y/N)") -notmatch '^(y|yes)$') { continue }
+        }
+        $partial = Join-Path $parent "$([guid]::NewGuid().ToString('N')).part"
+        try {
+            $remotePath = ($parts | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/'
+            Write-Host "Downloading $($file.name)"
+            curl.exe -q --fail --location --silent --show-error --connect-timeout 20 --speed-limit 1 --speed-time 30 `
+                --retry 2 --retry-all-errors `
+                --output $partial "$downloadBase/$remotePath"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed for '$($file.name)' (curl exit $LASTEXITCODE)." }
+            if (($file.sha1 -or $file.size) -and -not (Test-ArchiveFile $partial $file)) {
+                throw "Verification failed for '$($file.name)'."
+            }
+            Move-Item -LiteralPath $partial -Destination $target -Force:$overwrite
+        } finally {
+            if (Test-Path -LiteralPath $partial -PathType Leaf) { Remove-Item -LiteralPath $partial }
+        }
+    }
+    Write-Host "Internet Archive destination: $folder"
+}
+
 # ---- Cookie refresh only ----
 if ($RefreshCookies) {
     Require-Tool yt-dlp.exe
@@ -129,6 +227,19 @@ if ($Cleanup) {
 if (-not $url) {
     Write-Host "Usage: .\download.ps1 <url> [-Mode Mp3|Video] [-MaxHeight 1080] | -RefreshCookies"
     exit 1
+}
+
+# ---- Internet Archive ----
+$itemUri = $null
+if ([uri]::TryCreate($url, [UriKind]::Absolute, [ref]$itemUri) -and
+    $itemUri.Scheme -in @('http', 'https') -and $itemUri.Host -in @('archive.org', 'www.archive.org')) {
+    try {
+        Save-InternetArchiveMedia $itemUri
+        exit 0
+    } catch {
+        Write-Error $_
+        exit 1
+    }
 }
 
 # ---- SoundCloud ----
