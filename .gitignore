@@ -16,3 +16,8 @@ system/logs/
 system/macos/*.json
 system/macos/*.log
 
+# Python bytecode caches
+__pycache__/
+*.py[cod]
+
+

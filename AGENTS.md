@@ -64,6 +64,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`system/macos/audit_apps.sh`** - Audits installed Mac GUI apps
 - **`system/macos/sync_apps.sh`** - Syncs Mac apps between machines
 - **`system/bypass-paywalls-updater/`** - Cross-platform extension updater with per-user macOS and Windows schedules
+- **`system/ai-statusline/`** - Cross-platform adaptive status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI across macOS, Linux, Windows, and WSL
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
 
 ### Workflow Skill Guidelines
@@ -149,6 +150,13 @@ git config commit.gpgsign true
 │
 ├── system/                            # System Maintenance
 │   ├── README.md                      # Overview of system scripts
+│   ├── ai-statusline/                 # Cross-platform AI CLI status line
+│   │   ├── statusline.py              # Dual-schema adaptive renderer (Antigravity CLI + Claude Code)
+│   │   ├── install.py                 # Cross-platform + WSL multi-profile installer
+│   │   ├── Install-Windows.cmd        # One-click Windows (+ WSL) launcher
+│   │   ├── README.md                  # Setup, layout, and options
+│   │   ├── test_statusline.py         # Offline renderer tests
+│   │   └── test_install.py            # Offline installer tests
 │   ├── bypass-paywalls-updater/        # Shared Python extension updater
 │   │   ├── update.py                  # Validated downloads, backups, and replacement
 │   │   ├── install.py                 # macOS LaunchAgent installer
@@ -188,6 +196,7 @@ git config commit.gpgsign true
 
 ## Testing Notes
 
+- Run `python3 -m unittest discover -s system/ai-statusline -p 'test_*.py'` for offline AI status line renderer and installer tests.
 - Run `python3 -m unittest discover -s system/bypass-paywalls-updater -p 'test_*.py'` for offline extension updater tests.
 - Run `/bin/bash system/macos/tests/test-package-update-scripts.sh` for offline macOS updater status, retention, and launchd-rendering coverage.
 - Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\system\windows\tests\Test-Update-AllPackages_Win.ps1` for offline Windows parser, status-record, and scheduler-rendering coverage.

@@ -41,6 +41,10 @@ installation instructions.
 
 The `system/` directory is organized by platform: `macos/`, `windows/`, and `linux/`.
 
+#### Cross-platform AI CLI status line
+
+[`system/ai-statusline/`](system/ai-statusline/README.md) installs a shared, adaptive Python 3 status line for Antigravity CLI and Claude Code (context bar, cache hit rate, session cost, quota/rate-limit countdown, and non-default profile badge) plus matching `[tui]` widget config for Codex CLI across macOS, Linux, Windows, and WSL. Run `python3 system/ai-statusline/install.py` (or `Install-Windows.cmd` on Windows) from any Git or OneDrive checkout.
+
 #### Cross-platform extension updater
 
 [`system/bypass-paywalls-updater/`](system/bypass-paywalls-updater/README.md) keeps

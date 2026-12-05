@@ -7,8 +7,19 @@ This directory contains system automation and maintenance scripts, organized by 
 - **`macos/`**: macOS-specific shell scripts.
 - **`windows/`**: Windows-specific PowerShell scripts.
 - **`linux/`**: Linux-specific shell scripts.
+- **`ai-statusline/`**: Cross-platform AI CLI status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI (macOS, Linux, Windows, and WSL).
 - **`bypass-paywalls-updater/`**: Shared Python updater with macOS and Windows installers.
 - **[`home-assistant/`](home-assistant/README.md)**: Home Assistant and SPAN Panel setup, energy dashboards, and verification.
+
+## AI CLI Status Line (`ai-statusline/`)
+
+The [AI status line](ai-statusline/README.md) provides a single adaptive terminal status bar (context bar, cache hit rate, session cost, quota remaining/reset, and non-default profile badge) for Antigravity CLI and Claude Code, plus matching `[tui]` widget config for Codex CLI. Run `python3 system/ai-statusline/install.py` (or `Install-Windows.cmd` on Windows, which also installs into WSL) from any Git or OneDrive checkout.
+
+Run its offline tests with:
+
+```sh
+python3 -m unittest discover -v -s system/ai-statusline -p 'test_*.py'
+```
 
 ## Bypass Paywalls Clean (`bypass-paywalls-updater/`)
 
