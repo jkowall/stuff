@@ -10,14 +10,14 @@ Account emails, account and org UUIDs, the `ccu` endpoint and every token live o
 |---|---|---|---|---|
 | Claude Desktop | work | `/Applications/Claude.app` | `~/Library/Application Support/Claude` | Code tab: `~/.claude/projects`. Cowork: `.../Claude/local-agent-mode-sessions` |
 | Claude Desktop | personal | `~/Applications/Claude Personal.app` → `~/.local/bin/claude-app-personal` | `~/Library/Application Support/Claude-Personal` | Code tab: `~/.claude/projects` (shared). Cowork: `.../Claude-Personal/local-agent-mode-sessions` |
-| Claude Code CLI | personal | `claude` | `~/.claude`, `~/.claude.json` | `~/.claude/projects` |
-| Claude Code CLI | personal (spare) | `claudep` alias, `~/.local/bin/claude-personal` | `~/.claude-personal` (holds its own `.claude.json`) | `~/.claude-personal/projects` |
+| Claude Code CLI | work | `claude` | `~/.claude`, `~/.claude.json` | `~/.claude/projects` |
+| Claude Code CLI | personal | `claudep` alias, `~/.local/bin/claude-personal` | `~/.claude-personal` (holds its own `.claude.json`) | `~/.claude-personal/projects` |
 | Codex Desktop | work | `/Applications/ChatGPT.app` | `CODEX_HOME=~/.codex`; Electron `.../Codex` | `~/.codex/sessions`, `archived_sessions` |
 | Codex Desktop | personal | `~/Applications/Codex Personal.app` → `~/.local/bin/codex-app-personal` | `CODEX_HOME=~/.codex-personal`; Electron `.../Codex-Personal` | `~/.codex-personal/sessions`, `archived_sessions` |
 | Codex CLI | work | `codex` | `~/.codex` | `~/.codex/sessions` |
 | Codex CLI | personal | `codexp` alias, `~/.local/bin/codex-personal` | `~/.codex-personal` | `~/.codex-personal/sessions` |
 
-The default `claude` CLI is signed in to the **personal** account on purpose. Work Claude usage comes from Claude Desktop (work). Codex is the opposite: the default `~/.codex` is work.
+The defaults are work for both tools: `claude` (`~/.claude`) and `codex` (`~/.codex`). The `p` variants (`claudep`, `codexp`) and the Personal apps are personal. `claudep` also sets `CODEX_HOME=~/.codex-personal`, so the Codex plugin inside it uses the personal Codex.
 
 `~/Library/Application Support/Claude-3p` holds only a `claude_desktop_config.json` and no sessions.
 
@@ -48,9 +48,9 @@ mkdir -p "$CH" "$UDD"
 exec /usr/bin/open -n --env CODEX_HOME="$CH" --env CODEX_ELECTRON_USER_DATA_PATH="$UDD" \
   -a /Applications/ChatGPT.app --args --user-data-dir="$UDD"
 
-# ~/.local/bin/claude-personal and codex-personal export CLAUDE_CONFIG_DIR / CODEX_HOME, then exec the CLI.
+# ~/.local/bin/claude-personal exports CLAUDE_CONFIG_DIR and CODEX_HOME; codex-personal exports CODEX_HOME. Both then exec the CLI.
 # ~/.zshrc
-alias claudep='CLAUDE_CONFIG_DIR="$HOME/.claude-personal" claude'
+alias claudep='CLAUDE_CONFIG_DIR="$HOME/.claude-personal" CODEX_HOME="$HOME/.codex-personal" claude'
 alias codexp='CODEX_HOME="$HOME/.codex-personal" codex'
 ```
 
@@ -121,7 +121,11 @@ launchctl print gui/$(id -u)/com.claude-usage.sync | grep -E 'state|last exit'
 launchctl print gui/$(id -u)/com.claude-usage.sync.personal | grep -E 'state|last exit|CODEX_HOME|CLAUDE_CONFIG_DIR'
 ```
 
-Expected `ccu status`: default shows Claude Code = personal, Codex = work; personal shows both = personal; the `desktop:` line maps one account UUID to `work` and one to `personal`.
+Expected `ccu status`: default shows Claude Code = work, Codex = work; personal shows both = personal; the `desktop:` line maps one account UUID to `work` and one to `personal`.
+
+## Troubleshooting
+
+**Codex is signed in but every prompt fails with `model_not_found`** (for example `The '<model>' model is not supported when using Codex with a ChatGPT account`). Check `which -a codex`. nvm loads after `~/.local/bin` in `~/.zshrc`, so an old `@openai/codex` left in an nvm Node version runs instead of the alpha that `Update-AllPackages_Mac.sh` keeps in `~/.local`. The updater skips managed packages in other prefixes, so that copy never updates, and the server rejects models that are newer than its client. Remove it with `<nvm node dir>/bin/npm uninstall -g @openai/codex`. The updater now logs a warning for each such copy. `codex login status` does not catch this: it reports the token as valid either way.
 
 ## Teardown (personal side)
 

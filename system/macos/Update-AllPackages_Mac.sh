@@ -1059,6 +1059,31 @@ print(data.get("dependencies", {}).get(sys.argv[1], {}).get("version", ""))
 ' "$package_name"
 }
 
+# A second copy of a channel package in another npm prefix (Homebrew node or an nvm
+# version) is never updated here, because the generic loop skips managed packages, and
+# nvm puts its bin first on interactive PATHs. The stale copy then shadows the channel
+# binary in terminals. Warn rather than uninstall: the other prefix belongs to the user.
+warn_shadowing_npm_channel_package() {
+    local package_name="$1"
+    local nvm_dir="${NVM_DIR:-${HOME}/.nvm}"
+    local default_prefix=""
+    default_prefix="$(npm prefix -g 2>/dev/null)" || default_prefix=""
+
+    local found=0
+    local prefix manifest stale_version
+    for prefix in "$default_prefix" "$nvm_dir"/versions/node/*; do
+        [ -n "$prefix" ] && [ -d "$prefix" ] || continue
+        [ "$prefix" -ef "$NPM_CHANNEL_PREFIX" ] && continue
+        manifest="${prefix}/lib/node_modules/${package_name}/package.json"
+        [ -f "$manifest" ] || continue
+        stale_version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version", ""))' "$manifest" 2>/dev/null)" || stale_version=""
+        log "Warning" "Unmanaged copy of ${package_name}@${stale_version:-unknown} in ${prefix} can shadow ${NPM_CHANNEL_PREFIX}/bin on PATH. Remove it with: ${prefix}/bin/npm uninstall -g ${package_name}"
+        found=1
+    done
+
+    [ "$found" -eq 0 ]
+}
+
 verify_npm_channel_package() {
     local package_name="$1"
     local expected_version="$2"
@@ -1187,6 +1212,10 @@ for package, versions in data.items():
                 continue
                 ;;
         esac
+
+        if ! warn_shadowing_npm_channel_package "$package_name"; then
+            failed=$((failed + 1))
+        fi
 
         local current_version=""
         current_version="$(get_npm_installed_version "$NPM_CHANNEL_PREFIX" "$package_name")" || true

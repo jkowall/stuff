@@ -801,6 +801,39 @@ MOCK
     assert_contains "$calls_file" "tool upgrade --all"
 )
 
+test_npm_channel_shadow_warning() (
+    source "$UPDATER_SCRIPT"
+
+    local fixture_dir="${TEST_ROOT}/npm shadow"
+    local mock_bin="${fixture_dir}/bin"
+    mkdir -p "$mock_bin"
+    LOG_FILE="${fixture_dir}/updater.log"
+    : > "$LOG_FILE"
+    NPM_CHANNEL_PREFIX="${fixture_dir}/channel"
+    NVM_DIR="${fixture_dir}/nvm"
+    mkdir -p "${NPM_CHANNEL_PREFIX}/lib/node_modules/@openai/codex" "${fixture_dir}/brew"
+    printf '{"version":"0.176.0"}' > "${NPM_CHANNEL_PREFIX}/lib/node_modules/@openai/codex/package.json"
+
+    cat > "${mock_bin}/npm" <<MOCK
+#!/bin/bash
+[ "\$*" = "prefix -g" ] && printf '%s\n' "${fixture_dir}/brew"
+MOCK
+    chmod 755 "${mock_bin}/npm"
+    PATH="${mock_bin}:${PATH}"
+
+    warn_shadowing_npm_channel_package "@openai/codex" >/dev/null \
+        || fail "no other copy must not warn"
+    assert_not_contains "$LOG_FILE" "Unmanaged copy"
+
+    local stale="${NVM_DIR}/versions/node/v24.0.0/lib/node_modules/@openai/codex"
+    mkdir -p "$stale"
+    printf '{"version":"0.146.0"}' > "${stale}/package.json"
+    if warn_shadowing_npm_channel_package "@openai/codex" >/dev/null; then
+        fail "stale nvm copy must report a failure"
+    fi
+    assert_contains "$LOG_FILE" "Unmanaged copy of @openai/codex@0.146.0 in ${NVM_DIR}/versions/node/v24.0.0"
+)
+
 assert_contains "$UPDATER_SCRIPT" 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then'
 assert_contains "$SETUP_SCRIPT" 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then'
 assert_contains "$UPDATER_SCRIPT" 'managed_packages.add("@anthropic-ai/claude-code")'
@@ -838,6 +871,8 @@ test_pip_skips_bulk_upgrades
 printf 'PASS: pip bulk upgrades stay skipped\n'
 test_uv_tool_fallback_without_pipx
 printf 'PASS: uv tool fallback\n'
+test_npm_channel_shadow_warning
+printf 'PASS: stale npm channel copies in other prefixes are flagged\n'
 if [ -x /usr/bin/plutil ]; then
     test_launchd_rendering
     printf 'PASS: launchd rendering policy\n'
