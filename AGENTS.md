@@ -6,7 +6,7 @@ This file provides centralized instructions for all AI coding assistants working
 
 This is a personal scripts collection containing PowerShell (.ps1), shell (.sh), and Python (.py) scripts organized into subdirectories:
 
-- **`backup/`** - Plex backup
+- **`backup/`** - Plex and SABnzbd backup
 - **`skills/`** - Public, portable procedural skills, copied directly into each assistant's skills directory
 - **`system/`** - Package management, DNS updates, system maintenance
 - **`media/`** - Video conversion and media downloading
@@ -66,6 +66,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`system/bypass-paywalls-updater/`** - Cross-platform extension updater with per-user macOS and Windows schedules
 - **`system/ai-statusline/`** - Cross-platform adaptive status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI across macOS, Linux, Windows, and WSL
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
+- **`backup/sabnzbd_backup.ps1`** - No admin, no service stop; parameters with defaults instead of a JSON config. Works in Windows PowerShell 5.1 and pwsh 7
 
 ### Workflow Skill Guidelines
 
@@ -142,7 +143,8 @@ git config commit.gpgsign true
 ├── LICENSE                            # License file
 │
 ├── backup/                            # Backup
-│   └── plex_backup.ps1               # Plex Media Server backup
+│   ├── plex_backup.ps1               # Plex Media Server backup
+│   └── sabnzbd_backup.ps1            # SABnzbd config + admin state backup
 │
 ├── skills/                            # Portable workflow skills
 │   ├── README.md                      # Catalog and installation
@@ -201,5 +203,6 @@ git config commit.gpgsign true
 - Run `/bin/bash system/macos/tests/test-package-update-scripts.sh` for offline macOS updater status, retention, and launchd-rendering coverage.
 - Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\system\windows\tests\Test-Update-AllPackages_Win.ps1` for offline Windows parser, status-record, and scheduler-rendering coverage.
 - `backup/plex_backup.ps1` requires Plex to be installed and admin rights
+- `backup/sabnzbd_backup.ps1 -Destination <scratch dir> -Keep 2` exercises backup, verification, and retention without touching the real backup folder
 - `system/Update-CloudflareDNS.ps1` makes live API calls; test with caution
 - Media scripts require FFmpeg, yt-dlp, and scdl installed

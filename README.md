@@ -20,6 +20,7 @@ A collection of PowerShell and shell scripts for system automation, backup, and 
 | Script | Description |
 |--------|-------------|
 | [`plex_backup.ps1`](backup/plex_backup.ps1) | Backup Plex Media Server data and registry settings to a compressed 7z archive. Handles service stop/start automatically. |
+| [`sabnzbd_backup.ps1`](backup/sabnzbd_backup.ps1) | Backup SABnzbd config and admin state (history, queue, RSS) to a verified, timestamped zip with retention. Runs while SABnzbd is up; parameters instead of a config file. |
 
 ### Workflow Skills
 
