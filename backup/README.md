@@ -1,6 +1,6 @@
 # Backup Scripts
 
-This directory contains the backup tooling for Plex and SABnzbd data.
+This directory contains the backup tooling for Plex, SABnzbd, and WSL distros.
 
 ## Scripts
 
@@ -8,6 +8,7 @@ This directory contains the backup tooling for Plex and SABnzbd data.
 |--------|---------|
 | `plex_backup.ps1` | Stops Plex, copies its data, restarts it, and writes a verified zstd `.7z` archive |
 | `sabnzbd_backup.ps1` | SABnzbd `sabnzbd.ini` and `admin\` backup to a verified, timestamped zip; SABnzbd keeps running |
+| `wsl_backup.ps1` | WSL distro backup: purge `/tmp`, compact the VHDX, export, 7z, verify, rotate |
 
 ## SABnzbd Backup
 
@@ -21,6 +22,22 @@ This directory contains the backup tooling for Plex and SABnzbd data.
 - Logs are excluded. No admin rights or 7-Zip needed.
 - The archive holds news-server passwords and the API key in plain text. Keep it on local or encrypted storage.
 - Restore: quit SABnzbd, extract the zip over `%LOCALAPPDATA%\sabnzbd`, start SABnzbd.
+
+## WSL Backup
+
+```powershell
+.\wsl_backup.ps1                  # asks before shutting down WSL if anything is running
+.\wsl_backup.ps1 -Force           # no prompt
+.\wsl_backup.ps1 -SkipTmpPurge -SkipCompact
+```
+
+- Config: `C:\Users\<you>\Private\Configs\wsl_backup.json` with `Distros`, `BackupDestination`, `TempWorkingPath`, `7ZipPath`, `MaxBackups`.
+- Self-elevates. Per distro it empties `/tmp` (keeps the WSLg `/tmp/.X11-unix` mount), runs `fstrim`, runs `wsl --shutdown`, compacts the VHDX with `wsl --manage <distro> --compact` (falls back to `Optimize-VHD`), exports the stopped distro to tar, compresses with 7-Zip, runs `7z t`, and keeps `MaxBackups` archives.
+- `wsl --shutdown` kills every open WSL session, including editors and agents running inside the distro.
+- Compaction shrinks the VHDX on the host. It does not shrink the backup, because tar captures files, not free blocks. Purging `/tmp` is what shrinks the backup.
+- Writes `<Distro>_<yyyyMMdd_HHmmss>.7z` and `wsl_backup_log_<yyyyMMdd_HHmmss>.txt` to `BackupDestination`.
+- Restore test: `7z x <archive> -oD:\tmp\restore`, then `wsl --import UbuntuRestoreTest D:\tmp\restoretest D:\tmp\restore\<file>.tar`, check `wsl -d UbuntuRestoreTest -- ls ~`, then `wsl --unregister UbuntuRestoreTest`.
+- Full restore: `wsl --unregister Ubuntu`, `wsl --import Ubuntu D:\wsl\Ubuntu <file>.tar`, then `wsl --manage Ubuntu --set-default-user <user>`.
 
 ## Plex Backup
 

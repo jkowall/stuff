@@ -6,7 +6,7 @@ This file provides centralized instructions for all AI coding assistants working
 
 This is a personal scripts collection containing PowerShell (.ps1), shell (.sh), and Python (.py) scripts organized into subdirectories:
 
-- **`backup/`** - Plex and SABnzbd backup
+- **`backup/`** - Plex, SABnzbd, and WSL backup
 - **`skills/`** - Public, portable procedural skills, copied directly into each assistant's skills directory
 - **`system/`** - Package management, DNS updates, system maintenance
 - **`media/`** - Video conversion and media downloading
@@ -36,6 +36,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 |------|----------|
 | `Update-CloudflareDNS.json` | Cloudflare API token, Zone ID, domain name |
 | `plex_backup.json` | Local paths for Plex data, backups, and tools |
+| `wsl_backup.json` | WSL distros to back up, backup and temp paths, 7-Zip path, retention |
 
 **Never hardcode credentials or sensitive personal data directly in scripts.** Always ensure scripts point to the centralized location in the `Private` repository.
 
@@ -67,6 +68,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`system/ai-statusline/`** - Cross-platform adaptive status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI across macOS, Linux, Windows, and WSL
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
 - **`backup/sabnzbd_backup.ps1`** - No admin, no service stop; parameters with defaults instead of a JSON config. Works in Windows PowerShell 5.1 and pwsh 7
+- **`backup/wsl_backup.ps1`** - Requires admin privileges, purges distro `/tmp`, runs `wsl --shutdown` (asks first unless `-Force`), compacts the VHDX, then exports and archives
 
 ### Workflow Skill Guidelines
 
@@ -144,7 +146,8 @@ git config commit.gpgsign true
 │
 ├── backup/                            # Backup
 │   ├── plex_backup.ps1               # Plex Media Server backup
-│   └── sabnzbd_backup.ps1            # SABnzbd config + admin state backup
+│   ├── sabnzbd_backup.ps1            # SABnzbd config + admin state backup
+│   └── wsl_backup.ps1                # WSL distro compaction and backup
 │
 ├── skills/                            # Portable workflow skills
 │   ├── README.md                      # Catalog and installation

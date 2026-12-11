@@ -20,6 +20,7 @@ A collection of PowerShell and shell scripts for system automation, backup, and 
 | Script | Description |
 |--------|-------------|
 | [`plex_backup.ps1`](backup/plex_backup.ps1) | Backup Plex Media Server data and registry settings to a compressed 7z archive. Handles service stop/start automatically. |
+| [`wsl_backup.ps1`](backup/wsl_backup.ps1) | Back up WSL distros: purge `/tmp`, fstrim, compact the VHDX, export, compress to 7z, verify, and rotate. Shuts down WSL (asks first). |
 | [`sabnzbd_backup.ps1`](backup/sabnzbd_backup.ps1) | Backup SABnzbd config and admin state (history, queue, RSS) to a verified, timestamped zip with retention. Runs while SABnzbd is up; parameters instead of a config file. |
 
 ### Workflow Skills
@@ -138,6 +139,7 @@ Backup actions use external JSON config files stored in your **Private repositor
 |-------------|-------------|------|
 | `Update-CloudflareDNS.json` | `Update-CloudflareDNS.ps1` | `ApiToken`, `ZoneId`, `DnsRecordName`, `TtlValue` |
 | `plex_backup.json` | `plex_backup.ps1` | `PlexDataPath`, `BackupDestination`, `TempWorkingPath`, `7ZipPath` |
+| `wsl_backup.json` | `wsl_backup.ps1` | `Distros`, `BackupDestination`, `TempWorkingPath`, `7ZipPath`, `MaxBackups` |
 
 ### Example Config Templates
 
@@ -163,13 +165,25 @@ Backup actions use external JSON config files stored in your **Private repositor
 }
 ```
 
+**wsl_backup.json:**
+
+```json
+{
+    "Distros": ["Ubuntu"],
+    "BackupDestination": "E:\\backups\\wsl",
+    "TempWorkingPath": "D:\\tmp",
+    "7ZipPath": "C:\\path\\to\\7z.exe",
+    "MaxBackups": 3
+}
+```
+
 ## Prerequisites
 
 - **PowerShell 5.1+** (Windows scripts)
 - **FFmpeg** - Required for media conversion scripts
 - **yt-dlp** - Required for `download.ps1`
 - **scdl** - Required for SoundCloud downloads in `download.ps1`
-- **NanaZip/7-Zip** - Required for `plex_backup.ps1`
+- **NanaZip/7-Zip** - Required for `plex_backup.ps1` and `wsl_backup.ps1`
 
 ## License
 
