@@ -71,7 +71,6 @@ $ExcludeDirNames  = @("Indexes", "Thumbnails")
 $ExcludeFiles     = @("*.db-20??-??-??", "*.tmp*")
 $CompressionArgs  = @("-t7z", "-m0=zstd", "-mx=3", "-mmt=on")
 $MaxBackups       = 2
-$LegacyBackupDir  = Join-Path $BackupDestination "plex"            # old location, removed after first good backup unless it holds KEEP.txt
 $PlexApi          = "http://127.0.0.1:32400"
 
 $Timestamp      = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -320,7 +319,6 @@ try {
     if ($DryRun) {
         $Existing = @(Get-ChildItem -LiteralPath $BackupDestination -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^PlexBackup_\d{8}_\d{6}\.7z$' })
         Write-Log "Existing archives in destination: $($Existing.Count) (keeping $MaxBackups after a real run)."
-        if ((Test-Path -LiteralPath $LegacyBackupDir) -and -not (Test-Path -LiteralPath (Join-Path $LegacyBackupDir "KEEP.txt"))) { Write-Log "Legacy folder $LegacyBackupDir would be removed after a successful backup." }
         Write-Log "Dry run complete. Plex was not touched."
         $Outcome = "DryRun"
         return
@@ -458,20 +456,6 @@ try {
     } | ForEach-Object {
         Remove-Item -LiteralPath $_.FullName -Force
         Write-Log "  Deleted stale file: $($_.Name)"
-    }
-
-    # --- Legacy folder ------------------------------------------------------
-    if (Test-Path -LiteralPath (Join-Path $LegacyBackupDir "KEEP.txt")) {
-        Write-Log "  Legacy folder $LegacyBackupDir is marked KEEP.txt; leaving it."
-    } elseif (Test-Path -LiteralPath $LegacyBackupDir) {
-        $LegacyItems = @(Get-ChildItem -LiteralPath $LegacyBackupDir -Force)
-        $Unexpected = @($LegacyItems | Where-Object { $_.PSIsContainer -or ($_.Name -notmatch '^PlexBackup_\d{8}_\d{6}\.7z$' -and $_.Name -notmatch '^backup_log_\d{8}_\d{6}\.txt$') })
-        if ($Unexpected.Count -gt 0) {
-            Write-Log "  Not removing legacy folder $LegacyBackupDir; it contains unexpected items: $(($Unexpected | Select-Object -ExpandProperty Name) -join ', ')" -Level "WARN"
-        } else {
-            Remove-Item -LiteralPath $LegacyBackupDir -Recurse -Force
-            Write-Log "  Removed legacy folder $LegacyBackupDir ($($LegacyItems.Count) files)."
-        }
     }
 
     Write-Log "Plex backup completed successfully."

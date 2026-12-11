@@ -67,8 +67,6 @@ Archives are named `PlexBackup_<yyyyMMdd_HHmmss>.7z` with a matching `.log`. The
 
 The archive contains your Plex token. Treat it as sensitive.
 
-The old `<BackupDestination>\plex` folder is removed after the first good backup unless it contains `KEEP.txt`, which marks it as an intentional long-term baseline.
-
 ### Restore
 
 1. Install Plex Media Server and NanaZip (`winget install M2Team.NanaZip`). Stock 7-Zip cannot extract zstd archives.
