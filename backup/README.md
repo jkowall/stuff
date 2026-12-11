@@ -6,7 +6,7 @@ This directory contains the backup tooling for Plex and SABnzbd data.
 
 | Script | Purpose |
 |--------|---------|
-| `plex_backup.ps1` | Plex backup workflow that stops services and archives data |
+| `plex_backup.ps1` | Stops Plex, copies its data, restarts it, and writes a verified zstd `.7z` archive |
 | `sabnzbd_backup.ps1` | SABnzbd `sabnzbd.ini` and `admin\` backup to a verified, timestamped zip; SABnzbd keeps running |
 
 ## SABnzbd Backup
@@ -22,10 +22,41 @@ This directory contains the backup tooling for Plex and SABnzbd data.
 - The archive holds news-server passwords and the API key in plain text. Keep it on local or encrypted storage.
 - Restore: quit SABnzbd, extract the zip over `%LOCALAPPDATA%\sabnzbd`, start SABnzbd.
 
-## Config Files
+## Plex Backup
+
+### Config
 
 `plex_backup.ps1` expects a config file in your private config repo:
 
 - `C:\Users\<you>\Private\Configs\plex_backup.json`
 
-`audit`-style dry runs are not applicable here; review the script directly before running it.
+Keys: `PlexDataPath` (the folder containing `Plex Media Server`), `BackupDestination`, `TempWorkingPath` (ideally a different SSD from the Plex data), `7ZipPath` (NanaZip's `7z.exe`).
+
+### Usage
+
+```powershell
+.\plex_backup.ps1 -DryRun   # checks, active sessions, size and free space; touches nothing, no admin needed
+.\plex_backup.ps1           # real run; self-elevates and keeps the window open
+```
+
+If someone is watching Plex, the script lists the sessions and asks before stopping it. Anything other than `y` cancels without touching Plex.
+
+Archives are named `PlexBackup_<yyyyMMdd_HHmmss>.7z` with a matching `.log`. The newest 2 are kept. Failed runs leave `PlexBackup_<ts>_FAILED.log` (pruned after 30 days). Retention only touches files with these exact names, so the destination can be a shared folder.
+
+### What is backed up
+
+- Everything under `Plex Media Server` except: `Cache`, `Crash Reports`, `Updates`, `Logs`, `Diagnostics`, `Codecs`, `Drivers`, `Plug-in Support\Caches`, video preview thumbnails (`Indexes`), chapter thumbnails (`Thumbnails`), and Plex's rolling database copies (`*.db-YYYY-MM-DD`).
+- Registry: `HKCU\Software\Plex, Inc.\Plex Media Server` (server identity, `PlexOnlineToken`, all settings) and the HKLM install key. The HKCU export must run as the account PlexService uses; the script checks this.
+
+The archive contains your Plex token. Treat it as sensitive.
+
+The old `<BackupDestination>\plex` folder is removed after the first good backup unless it contains `KEEP.txt`, which marks it as an intentional long-term baseline.
+
+### Restore
+
+1. Install Plex Media Server and NanaZip (`winget install M2Team.NanaZip`). Stock 7-Zip cannot extract zstd archives.
+2. Stop Plex (PlexService and PlexUpdateService) and make sure no Plex processes are running.
+3. Extract the archive. Copy `PlexData\Plex Media Server` to the data location (`LocalAppDataPath` in the registry export, currently `D:\plex\`).
+4. As the account that runs Plex, import `Registry\PlexSettings_HKCU.reg`. Import `PlexInstall_HKLM.reg` only if the install path is the same.
+5. Start Plex and confirm the server shows up under its original name, already claimed.
+6. Video preview and chapter thumbnails are not in the backup. Plex rebuilds them during scheduled maintenance if "Generate video preview thumbnails" and "Generate chapter thumbnails" are enabled. If they don't come back, run "Analyze" on the affected libraries.
