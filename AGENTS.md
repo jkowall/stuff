@@ -51,7 +51,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 | `CLAUDE.md` | Claude Code entry point; defers to AGENTS.md |
 | `GEMINI.md` | Gemini entry point; defers to AGENTS.md |
 | `LLM_Instructions.md` | Public-safe professional identity and working preferences for AI services |
-| `system/macos/AI-Profiles.md` | Work and personal Claude/Codex profiles, launchers, and `ccu` usage-tracking coverage. Read before changing `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, Stop hooks, or `com.claude-usage.*` LaunchAgents. Keep emails, UUIDs, endpoints and tokens out of it. |
+| `system/macos/AI-Profiles.md` | Work and personal Claude/Codex profiles, launchers, and `ccu` usage-tracking coverage. Read before changing `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, Stop hooks, Rex agent setup, or `com.claude-usage.*` LaunchAgents. Keep emails, UUIDs, endpoints and tokens out of it. |
 
 ### Key Scripts
 

@@ -14,7 +14,7 @@ Account emails, account and org UUIDs, the `ccu` endpoint and every token live o
 | Claude Code CLI | personal | `claudep` alias, `~/.local/bin/claude-personal` | `~/.claude-personal` (holds its own `.claude.json`) | `~/.claude-personal/projects` |
 | Codex Desktop | work | `/Applications/ChatGPT.app` | `CODEX_HOME=~/.codex`; Electron `.../Codex` | `~/.codex/sessions`, `archived_sessions` |
 | Codex Desktop | personal | `~/Applications/Codex Personal.app` → `~/.local/bin/codex-app-personal` | `CODEX_HOME=~/.codex-personal`; Electron `.../Codex-Personal` | `~/.codex-personal/sessions`, `archived_sessions` |
-| Codex CLI | work | `codex` | `~/.codex` | `~/.codex/sessions` |
+| Codex CLI | work | `codex` alias, `~/.local/bin/codex-work` | `~/.codex` | `~/.codex/sessions` |
 | Codex CLI | personal | `codexp` alias, `~/.local/bin/codex-personal` | `~/.codex-personal` | `~/.codex-personal/sessions` |
 
 The defaults are work for both tools: `claude` (`~/.claude`) and `codex` (`~/.codex`). The `p` variants (`claudep`, `codexp`) and the Personal apps are personal. `claudep` also sets `CODEX_HOME=~/.codex-personal`, so the Codex plugin inside it uses the personal Codex.
@@ -48,10 +48,12 @@ mkdir -p "$CH" "$UDD"
 exec /usr/bin/open -n --env CODEX_HOME="$CH" --env CODEX_ELECTRON_USER_DATA_PATH="$UDD" \
   -a /Applications/ChatGPT.app --args --user-data-dir="$UDD"
 
-# ~/.local/bin/claude-personal exports CLAUDE_CONFIG_DIR and CODEX_HOME; codex-personal exports CODEX_HOME. Both then exec the CLI.
+# ~/.local/bin/claude-personal exports CLAUDE_CONFIG_DIR and CODEX_HOME; codex-personal exports CODEX_HOME
+# and codex-work unsets it. The codex wrappers then source ~/.local/lib/rex-codex-resume.sh (see Rex below) and exec the CLI.
 # ~/.zshrc
 alias claudep='CLAUDE_CONFIG_DIR="$HOME/.claude-personal" CODEX_HOME="$HOME/.codex-personal" claude'
-alias codexp='CODEX_HOME="$HOME/.codex-personal" codex'
+alias codexp='codex-personal'
+alias codex='codex-work'
 ```
 
 `~/Applications/Claude Personal.app` and `Codex Personal.app` are minimal bundles whose `Contents/MacOS/launch` execs the matching script (`LSUIElement` set, so only the real app shows in the Dock).
@@ -61,8 +63,52 @@ alias codexp='CODEX_HOME="$HOME/.codex-personal" codex'
 - **Both Desktop instances write Code tab transcripts to `~/.claude/projects`.** Desktop starts its embedded `claude` with `CLAUDE_CODE_ENTRYPOINT=claude-desktop` and an injected `CLAUDE_CODE_OAUTH_TOKEN`, but no `CLAUDE_CONFIG_DIR`. Both instances therefore also run the hooks in `~/.claude/settings.json`, never `~/.claude-personal/settings.json`.
 - **Desktop records which account ran each Code tab session** in `claude-code-sessions/<accountUuid>/<orgUuid>/local_<id>.json`, naming the transcript's `cliSessionId`. That record is the only reliable way to split the shared folder by account.
 - **Codex called from Claude Code** (Codex plugin, originator `Claude Code`) uses whatever `CODEX_HOME` the Desktop instance passes. The personal launcher sets `~/.codex-personal`; work Desktop falls back to `~/.codex`. This only applies when Claude Personal is started through its launcher.
-- **Run the personal CLI from a project or `~/personal`, not from `~`.** From `~`, Claude Code treats `~/.claude/` as workspace config and pulls in the default profile's permissions and `CLAUDE.md`.
+- **The work profile lives at default paths that the personal tools also scan as project config.** The two CLIs differ:
+  - Claude Code loads `CLAUDE.md` and `.claude/CLAUDE.md` from every ancestor of the cwd. Without a guard, a personal session anywhere under `~` picks up the work `~/.claude/CLAUDE.md`. `~/.claude-personal/settings.json` blocks this with `"claudeMdExcludes": ["/Users/jkowall/.claude/CLAUDE.md", "/Users/jkowall/.claude/rules/**"]`; the paths must be absolute. Project settings, permissions and hooks in `~/.claude/settings.json` still apply when the cwd is `~` itself.
+  - Codex loads `.codex/` only from the project root (the git root, or the cwd when there is none) down to the cwd. It reads the work `~/.codex/config.toml` and `hooks.json` only when the cwd is `~`, which is why the personal `config.toml` has a trust entry for `~/.codex/hooks.json`.
+  - Either way, run the personal CLIs from a project or `~/personal`, not from `~`. Moving work off the default paths is not an option: Claude Desktop always uses `~/.claude`, ChatGPT.app falls back to `~/.codex`, and the default Claude credentials keychain item is tied to the default dir.
 - **Codex transcripts do not record the account,** only `rate_limits.plan_type` per call (work is `team`, personal is `pro`) and an `originator` (`Codex Desktop`, `codex-tui`, `Claude Code`).
+
+## Rex terminal integration
+
+[Rex](https://www.superlogical.com/rex/) is the terminal multiplexer. Its config is `~/.config/rex/init.lua`, one per macOS user and shared by both accounts. Rex never signs in to Anthropic or OpenAI. Which account an agent uses depends only on the environment the agent starts with: `claudep`/`codexp` for personal, `claude`/`codex` for work. A separate Rex session per account (`Pers`, `Work`) keeps the two apart visually.
+
+The Rex first-run walkthrough only migrates terminal keybindings into `init.lua` (here the Ghostty config had none). Agent integration is a separate step, `rex skill setup`, which installs a `rex` skill and a SessionStart hook that tells the agent its `$REX_BLOCK` pane. Setup writes to whatever `CLAUDE_CONFIG_DIR` and `CODEX_HOME` point to, so run it once per profile:
+
+```bash
+rex skill setup                                                                     # work: ~/.claude, ~/.codex
+CLAUDE_CONFIG_DIR=~/.claude-personal CODEX_HOME=~/.codex-personal rex skill setup   # personal
+CLAUDE_CONFIG_DIR=~/.claude-personal CODEX_HOME=~/.codex-personal rex skill status  # verify, likewise per profile
+```
+
+| Profile | Skill | Hook |
+|---|---|---|
+| Claude work | `~/.claude/skills/rex` | `~/.claude/settings.json` |
+| Claude personal | `~/.claude-personal/skills/rex` | `~/.claude-personal/settings.json` |
+| Codex work and personal | `~/.agents/skills/rex` (shared) | `~/.codex/hooks.json`, `~/.codex-personal/hooks.json` |
+
+Codex skips a new hook until it is approved with `/hooks` in that profile. Setup leaves `--session-naming` off; keep the same choice in both profiles.
+
+### Resume after reboot
+
+After a reboot or server restart, Rex brings back sessions, tabs, panes and their working directories. It relaunches a pane's program only if that program reported a resume command and a [resume rule](https://www.superlogical.com/rex/docs/customize/resume-rules.md) trusts it. Inspect a pane with `rex block call -b <block> program_resume_records`; the server log (`rex server logs`) shows `resuming saved program` per pane.
+
+| Program | Reporter | Comes back as |
+|---|---|---|
+| Claude Code (both profiles) | Rex SessionStart hook | `claude --resume <uuid>`, built-in rule keeps `CLAUDE_CONFIG_DIR` |
+| Copilot CLI | Copilot itself | `copilot --resume <uuid>` |
+| Codex (both profiles) | `~/.local/lib/rex-codex-resume.sh`, sourced by `codex-work` / `codex-personal` | `codex resume --last` in the saved cwd, with `CODEX_HOME` kept |
+
+Codex has no built-in reporter, and its hooks run in the app-server daemon, which is not on the pane's tty, so a hook cannot report. The wrapper therefore sends the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume.md) report (OSC 7577, signed with `$OSC7577_TOKEN`) itself, only for the interactive TUI (no args, flags, or `resume`). Rex rejects a report whose pid is not yet running the named program (`program_differs`), so a background helper waits until the wrapper has exec'd into `codex` before reporting. `~/.config/rex/init.lua` trusts it:
+
+```lua
+rex.set("resume.trust.codex-last", {
+  command = { "codex", "resume", "--last" },
+  env = { CODEX_HOME = "keep" },
+})
+```
+
+Limits: the session id is unknown at launch, so it resumes the most recent session for that cwd and profile. Two Codex panes in one directory both come back as the latest session, and a pane that never sent a prompt resumes an older session. A Codex started directly (not through the wrappers, e.g. a full path or `command codex`) is not resumed. After editing `init.lua`, run `rex config check` and then `rex config reload`; the server does not watch the file.
 
 ## Usage tracking with ccu
 
@@ -126,6 +172,8 @@ Expected `ccu status`: default shows Claude Code = work, Codex = work; personal 
 ## Troubleshooting
 
 **Codex is signed in but every prompt fails with `model_not_found`** (for example `The '<model>' model is not supported when using Codex with a ChatGPT account`). Check `which -a codex`. nvm loads after `~/.local/bin` in `~/.zshrc`, so an old `@openai/codex` left in an nvm Node version runs instead of the alpha that `Update-AllPackages_Mac.sh` keeps in `~/.local`. The updater skips managed packages in other prefixes, so that copy never updates, and the server rejects models that are newer than its client. Remove it with `<nvm node dir>/bin/npm uninstall -g @openai/codex`. The updater now logs a warning for each such copy. `codex login status` does not catch this: it reports the token as valid either way.
+
+**Codex TUI shows `Reconnecting to server…`, then `Automatic reconnect failed`.** The TUI is a client of a per-`CODEX_HOME` app-server daemon (`$CODEX_HOME/app-server-daemon/daemon.pid`, log `daemon.stderr.log`). If that pid is gone, Ctrl+R cannot recover. Copy the draft, quit, and relaunch (`codexp resume` to continue the thread); a new daemon starts automatically. The `codex app-server` processes under the Claude Code Codex plugin's broker are separate and do not serve the TUI.
 
 ## Teardown (personal side)
 
