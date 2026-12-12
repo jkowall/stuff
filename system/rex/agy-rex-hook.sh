@@ -30,7 +30,10 @@ if [ -n "${OSC7577_TOKEN:-}" ] && [ -n "$conv" ] && [ "$(ps -o comm= -p "$pid" 2
 fi
 
 [ "$mode" = start ] || { echo '{}'; exit 0; }
-rex __internal session-start --agent claude --feature-session-naming=false </dev/null 2>/dev/null | python3 -c '
+# Follow the session-naming choice `rex skill setup` made for Claude: its hook passes
+# --feature-session-naming=false when naming is off and no flag when it is on.
+naming=$(grep -o -- '--feature-session-naming=[a-z]*' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null | head -n 1)
+rex __internal session-start --agent claude $naming </dev/null 2>/dev/null | python3 -c '
 import json, sys
 text = sys.stdin.read().strip()
 print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]} if text else {}))
