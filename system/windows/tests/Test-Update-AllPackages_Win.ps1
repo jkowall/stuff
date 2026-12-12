@@ -457,6 +457,49 @@ try {
         -Actual @($DynamicPlan.UserContext) `
         -Message "User-scope packages were not routed to the user context."
 
+    $HandOffAt = [datetime]::Parse("2026-12-12T13:53:38Z", [Globalization.CultureInfo]::InvariantCulture).ToUniversalTime()
+    $HandedOff = @("Anthropic.Claude", "DenoLand.Deno", "yt-dlp.FFmpeg")
+    $FreshUserRecord = '{"startedAtUtc":"2026-12-12T13:53:40.1Z","phases":{"Winget":{"status":"Warning","message":"x","failedPackages":["yt-dlp.FFmpeg"]}}}' | ConvertFrom-Json
+    Assert-SequenceEqual `
+        -Expected @("yt-dlp.FFmpeg") `
+        -Actual @(Resolve-UserContextWingetFailures -HandedOffPackageIds $HandedOff -StatusRecord $FreshUserRecord -NotBeforeUtc $HandOffAt) `
+        -Message "User-context failures were not taken from the current task record."
+    $StaleUserRecord = '{"startedAtUtc":"2026-12-12T06:00:14Z","phases":{"Winget":{"status":"Warning","message":"x","failedPackages":[]}}}' | ConvertFrom-Json
+    Assert-SequenceEqual `
+        -Expected $HandedOff `
+        -Actual @(Resolve-UserContextWingetFailures -HandedOffPackageIds $HandedOff -StatusRecord $StaleUserRecord -NotBeforeUtc $HandOffAt) `
+        -Message "A stale user-context record was trusted."
+    $LegacyUserRecord = '{"startedAtUtc":"2026-12-12T13:53:40Z","phases":{"Winget":{"status":"Error","message":"x"}}}' | ConvertFrom-Json
+    Assert-SequenceEqual `
+        -Expected $HandedOff `
+        -Actual @(Resolve-UserContextWingetFailures -HandedOffPackageIds $HandedOff -StatusRecord $LegacyUserRecord -NotBeforeUtc $HandOffAt) `
+        -Message "A user-context record without failedPackages did not fail closed."
+    Assert-SequenceEqual `
+        -Expected $HandedOff `
+        -Actual @(Resolve-UserContextWingetFailures -HandedOffPackageIds $HandedOff -StatusRecord $null -NotBeforeUtc $HandOffAt) `
+        -Message "A missing user-context record did not fail closed."
+    $DateTypedRecord = [pscustomobject]@{
+        startedAtUtc = $HandOffAt.AddSeconds(2)
+        phases       = [pscustomobject]@{ Winget = [pscustomobject]@{ failedPackages = @() } }
+    }
+    Assert-Equal -Expected 0 -Actual @(Resolve-UserContextWingetFailures -HandedOffPackageIds $HandedOff -StatusRecord $DateTypedRecord -NotBeforeUtc $HandOffAt).Count -Message "A [datetime] startedAtUtc (PowerShell 7 JSON) was not handled."
+
+    $RecordWithFailures = New-PackageUpdateLastRunRecord -ScriptName "t" -MachineName "m" `
+        -StartedAt $HandOffAt -UpdatesCompletedAt $HandOffAt -ExitCode 2 -KeepOpenMinutes 0 `
+        -LogFile "l" -SourcePath "p" -SourceSha256 "ab" -Results ([ordered]@{
+            Winget = @{ Status = "Warning"; Message = "m"; FailedPackages = @("yt-dlp.FFmpeg") }
+            Npm    = @{ Status = "Success"; Message = "m" }
+        })
+    Assert-SequenceEqual -Expected @("yt-dlp.FFmpeg") -Actual @($RecordWithFailures.phases.Winget.failedPackages) -Message "Last-run record dropped failedPackages."
+    Assert-True -Condition (-not $RecordWithFailures.phases.Npm.Contains("failedPackages")) -Message "Last-run record added failedPackages to a phase without it."
+    $RecordNoFailures = New-PackageUpdateLastRunRecord -ScriptName "t" -MachineName "m" `
+        -StartedAt $HandOffAt -UpdatesCompletedAt $HandOffAt -ExitCode 0 -KeepOpenMinutes 0 `
+        -LogFile "l" -SourcePath "p" -SourceSha256 "ab" -Results ([ordered]@{
+            Winget = @{ Status = "Success"; Message = "m"; FailedPackages = @() }
+        })
+    $RoundTrip = $RecordNoFailures | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+    Assert-True -Condition ($RoundTrip.phases.Winget.PSObject.Properties.Name -contains "failedPackages") -Message "An empty failedPackages list did not survive JSON serialization."
+
     Assert-True -Condition (Test-WingetUserScopeExitCode -ExitCode -1978335107) -Message "0x8A15007D was not classified as a user-scope refusal."
     Assert-True -Condition (-not (Test-WingetUserScopeExitCode -ExitCode -1978335226)) -Message "Installer failure was misclassified as a user-scope refusal."
 

@@ -94,6 +94,37 @@ function Merge-UserContextWingetPackageIds {
     return @(@($StaticPackageIds) + @($UserScopeUpgradeIds) | Where-Object { $_ } | Select-Object -Unique)
 }
 
+function Resolve-UserContextWingetFailures {
+    # The user-context task reports its own failures in its last-run record. Trust that
+    # list only if the record belongs to the run just started; otherwise assume every
+    # handed-off package failed.
+    param(
+        [string[]]$HandedOffPackageIds = @(),
+        $StatusRecord,
+        [Parameter(Mandatory = $true)]
+        [datetime]$NotBeforeUtc
+    )
+
+    $HandedOff = @($HandedOffPackageIds | Where-Object { $_ } | Select-Object -Unique)
+    try {
+        if (-not $StatusRecord) { return $HandedOff }
+        $StartedAtValue = $StatusRecord.startedAtUtc
+        $StartedAtUtc = if ($StartedAtValue -is [datetime]) {
+            $StartedAtValue.ToUniversalTime()
+        }
+        else {
+            ([datetimeoffset]::Parse("$StartedAtValue", [Globalization.CultureInfo]::InvariantCulture)).UtcDateTime
+        }
+        if ($StartedAtUtc -lt $NotBeforeUtc.ToUniversalTime().AddSeconds(-5)) { return $HandedOff }
+        $WingetPhase = $StatusRecord.phases.Winget
+        if (-not $WingetPhase -or -not ($WingetPhase.PSObject.Properties.Name -contains "failedPackages")) { return $HandedOff }
+        return @($WingetPhase.failedPackages | Where-Object { $_ } | ForEach-Object { "$_" } | Select-Object -Unique)
+    }
+    catch {
+        return $HandedOff
+    }
+}
+
 function Split-WingetUpgradeIdsByContext {
     param(
         [string[]]$PackageIds = @(),
@@ -381,6 +412,9 @@ function New-PackageUpdateLastRunRecord {
         $Phases[$Key] = [ordered]@{
             status  = "$($Results[$Key].Status)"
             message = "$($Results[$Key].Message)"
+        }
+        if ($Results[$Key] -is [System.Collections.IDictionary] -and $Results[$Key].Contains("FailedPackages")) {
+            $Phases[$Key]["failedPackages"] = @($Results[$Key].FailedPackages | Where-Object { $_ } | ForEach-Object { "$_" })
         }
     }
 

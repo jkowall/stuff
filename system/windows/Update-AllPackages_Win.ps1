@@ -662,6 +662,9 @@ function Invoke-WingetExplicitUpgrades {
             if ($PackageId -eq "Spotify.Spotify" -and $WingetExitCode -eq -1978335146) {
                 Write-Log "Explicit upgrade could not update $PackageId because its installer prohibits elevation; update it from a normal user session. Exit code: $WingetExitCode" -Level Warning
             }
+            elseif ($WingetExitCode -eq -1978335145) {
+                Write-Log "Explicit upgrade could not update $PackageId because winget found its portable files or command links changed since install, often because another package claims the same command alias. Exit code: $WingetExitCode" -Level Warning
+            }
             elseif (Test-WingetUserScopeExitCode -ExitCode $WingetExitCode) {
                 Write-Log "Explicit upgrade could not update $PackageId because it is installed in the user scope and this process is elevated. User-scope discovery missed it; run: winget upgrade --id $PackageId -e from a normal session. Exit code: $WingetExitCode" -Level Warning
             }
@@ -950,6 +953,7 @@ function Update-UserContextWinget {
         $PackageIds = @(Merge-UserContextWingetPackageIds -UserScopeUpgradeIds $UserScopeIds)
         $ExplicitResult = Invoke-WingetExplicitUpgrades -WingetPath $WingetPath -Source "winget" -PackageIds $PackageIds
 
+        $script:Results.Winget.FailedPackages = @($ExplicitResult.Failed)
         if ($ExplicitResult.Failed.Count -gt 0) {
             $script:Results.Winget.Status = "Warning"
             $script:Results.Winget.Message = "User-context Winget updates failed: $($ExplicitResult.Failed -join ', ')"
@@ -1020,14 +1024,28 @@ function Update-Winget {
         if ($ExecutionPlan.UserContext.Count -gt 0) {
             Write-Log "Routing user-only Winget packages to the limited scheduled task: $($ExecutionPlan.UserContext -join ', ')" -Level Info
             try {
+                $HandOffStartedUtc = [datetime]::UtcNow
                 $UserTaskExitCode = Invoke-UserWingetScheduledUpdate
                 if ($UserTaskExitCode -eq 0) {
                     $UserContextSucceeded = $ExecutionPlan.UserContext.Count
                     Write-Log "User-context Winget task completed successfully." -Level Success
                 }
                 else {
-                    foreach ($PackageId in $ExecutionPlan.UserContext) { $UserContextFailed.Add($PackageId) }
-                    Write-Log "User-context Winget task completed with exit code: $UserTaskExitCode" -Level Warning
+                    $UserStatusPath = Join-Path $LogDir "${ScriptName}_UserWinget_${MachineName}_last-run.json"
+                    $UserStatusRecord = $null
+                    try {
+                        $UserStatusRecord = Get-Content -LiteralPath $UserStatusPath -Raw -ErrorAction Stop | ConvertFrom-Json
+                    }
+                    catch {
+                        Write-Log "Could not read the user-context task status ($UserStatusPath); treating every handed-off package as failed." -Level Warning
+                    }
+                    $ReportedFailures = @(Resolve-UserContextWingetFailures `
+                            -HandedOffPackageIds $ExecutionPlan.UserContext `
+                            -StatusRecord $UserStatusRecord `
+                            -NotBeforeUtc $HandOffStartedUtc)
+                    foreach ($PackageId in $ReportedFailures) { $UserContextFailed.Add($PackageId) }
+                    $UserContextSucceeded = @($ExecutionPlan.UserContext | Where-Object { $ReportedFailures -notcontains $_ }).Count
+                    Write-Log "User-context Winget task completed with exit code $UserTaskExitCode; failed: $($ReportedFailures -join ', ')" -Level Warning
                 }
             }
             catch {
