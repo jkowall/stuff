@@ -33,6 +33,32 @@ install_file "$SRC/init.lua"            "$REX_DIR/init.lua"                   64
 install_file "$SRC/rex-codex-resume.sh" "$HOME/.local/lib/rex-codex-resume.sh" 644
 install_file "$SRC/codex-work"          "$HOME/.local/bin/codex-work"          755
 install_file "$SRC/codex-personal"      "$HOME/.local/bin/codex-personal"      755
+install_file "$SRC/agy-rex-hook.sh"     "$HOME/.local/lib/agy-rex-hook.sh"     755
+
+# Antigravity CLI: register the hook under the "rex" key of its user hooks.json,
+# leaving any other named hooks in the file alone.
+if command -v agy >/dev/null 2>&1 || [ -d "$HOME/.gemini/config" ]; then
+  result=$(python3 - "$HOME/.gemini/config/hooks.json" <<'EOF'
+import json, os, sys
+path = sys.argv[1]
+want = {
+    "SessionStart": [{"type": "command", "command": "~/.local/lib/agy-rex-hook.sh", "timeout": 5}],
+    "PreInvocation": [{"type": "command", "command": "~/.local/lib/agy-rex-hook.sh report", "timeout": 5}],
+}
+hooks = json.load(open(path)) if os.path.exists(path) else {}
+if hooks.get("rex") == want:
+    print("same")
+else:
+    hooks["rex"] = want
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(hooks, f, indent=2)
+        f.write("\n")
+    print("install")
+EOF
+)
+  log "[$result]$([ "$result" = same ] && echo '    ' || echo ' ')$HOME/.gemini/config/hooks.json (rex)"
+fi
 
 if command -v rex >/dev/null 2>&1; then
   REX_CONFIG="$REX_DIR/init.lua" rex config check >/dev/null || {

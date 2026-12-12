@@ -7,3 +7,10 @@ rex.set("resume.trust.codex-last", {
   command = { "codex", "resume", "--last" },
   env = { CODEX_HOME = "keep" },
 })
+
+-- Resume Antigravity CLI in the same conversation. agy doesn't report to Rex
+-- itself; its SessionStart hook (~/.local/lib/agy-rex-hook.sh) reports
+-- "agy --conversation <id>".
+rex.set("resume.trust.agy-conversation", {
+  command = { "agy", "--conversation", rex.match.uuid },
+})
