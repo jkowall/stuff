@@ -41,7 +41,7 @@ backup/settings_backup.sh restore                       # restore everything tha
 - Manifest: `~/Private/Configs/settings_backup_mac.json`, same schema as Windows. Paths may use `~`, `$HOME` and other environment variables. Override with `--config`.
 - Snapshots go to `~/Private/Settings/macos/<Name>/<file>`. Commit, push, rebase-and-retry, and signing work as on Windows. `--no-commit` copies without committing; `--dry-run` reports what Backup or Restore would do and changes nothing.
 - `--only` takes item names, repeated or comma-separated. Restore keeps `.pre-restore-<yyyyMMdd_HHmmss>` copies and the live file's permissions.
-- Current items: `.zshrc`, `~/.config/zsh/interactive.zsh`, Starship, `.gitconfig`, global git ignore, `.ssh/config`, Rex `init.lua`, Ghostty config, Claude Code `settings.json` and Codex `config.toml` for both the work and personal profiles (see `system/macos/AI-Profiles.md`).
+- Current items: `.zshrc`, Starship, `.gitconfig`, global git ignore, `.ssh/config`, Rex `init.lua`, Ghostty config, Claude Code `settings.json` and Codex `config.toml` for both the work and personal profiles (see `system/macos/AI-Profiles.md`).
 - Not included: keys, `auth.json`, `.claude.json`, keychain items, session folders, files owned by PersonalBrain, app-synced settings.
 - Runs on the macOS system bash 3.2; needs `python3`, `shasum`, `git`. Offline test: `/bin/bash backup/tests/test-settings-backup.sh`.
 
