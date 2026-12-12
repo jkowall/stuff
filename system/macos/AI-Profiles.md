@@ -98,6 +98,7 @@ After a reboot or server restart, Rex brings back sessions, tabs, panes and thei
 | Claude Code (both profiles) | Rex SessionStart hook | `claude --resume <uuid>`, built-in rule keeps `CLAUDE_CONFIG_DIR` |
 | Copilot CLI | Copilot itself | `copilot --resume <uuid>` |
 | Codex (both profiles) | `~/.local/lib/rex-codex-resume.sh`, sourced by `codex-work` / `codex-personal` | `codex resume --last` in the saved cwd, with `CODEX_HOME` kept |
+| Antigravity CLI (`agy`) | `~/.local/lib/agy-rex-hook.sh` on `SessionStart` and `PreInvocation` | `agy --conversation <id>`, the exact conversation |
 
 Codex has no built-in reporter, and its hooks run in the app-server daemon, which is not on the pane's tty, so a hook cannot report. The wrapper therefore sends the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume.md) report (OSC 7577, signed with `$OSC7577_TOKEN`) itself, only for the interactive TUI (no args, flags, or `resume`). Rex rejects a report whose pid is not yet running the named program (`program_differs`), so a background helper waits until the wrapper has exec'd into `codex` before reporting. `~/.config/rex/init.lua` trusts it. The files and their installer live in [`system/rex/`](../rex/README.md); edit them there and run `bash system/rex/install.sh`.
 
@@ -108,7 +109,9 @@ rex.set("resume.trust.codex-last", {
 })
 ```
 
-Limits: the session id is unknown at launch, so it resumes the most recent session for that cwd and profile. Two Codex panes in one directory both come back as the latest session, and a pane that never sent a prompt resumes an older session. A Codex started directly (not through the wrappers, e.g. a full path or `command codex`) is not resumed. After editing `init.lua`, run `rex config check` and then `rex config reload`; the server does not watch the file.
+Limits: the session id is unknown at launch, so it resumes the most recent session for that cwd and profile. Two Codex panes in one directory both come back as the latest session, and a pane that never sent a prompt resumes an older session. A Codex started directly (not through the wrappers, e.g. a full path or `command codex`) is not resumed.
+
+`agy` runs hooks as its own children, on the pane's tty, so its hook can report the exact `conversationId` and also inject the Rex pane context (`agy` is not one of the agents `rex skill setup` knows; it reads the skill from the shared `~/.agents/skills`). The conversation exists only after the first prompt, and SessionStart does not fire for `--conversation`, hence the `PreInvocation` re-report: an `agy` pane that has not sent a prompt since it started comes back as a shell. Copilot CLI needs nothing: it reports its own session, reads the shared skill, and its `sessionStart` hook cannot add model context anyway. After editing `init.lua`, run `rex config check` and then `rex config reload`; the server does not watch the file.
 
 ## Usage tracking with ccu
 

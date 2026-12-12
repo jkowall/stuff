@@ -67,7 +67,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`system/macos/audit_apps.sh`** - Audits installed Mac GUI apps
 - **`system/macos/sync_apps.sh`** - Syncs Mac apps between machines
 - **`system/bypass-paywalls-updater/`** - Cross-platform extension updater with per-user macOS and Windows schedules
-- **`system/rex/`** - Rex config (`init.lua`), Codex resume wrappers, and `install.sh`. Edit here, then re-run the installer; see `system/macos/AI-Profiles.md`
+- **`system/rex/`** - Rex config (`init.lua`), Codex resume wrappers, the Antigravity CLI hook, and `install.sh`. Edit here, then re-run the installer; see `system/macos/AI-Profiles.md`
 - **`system/ai-statusline/`** - Cross-platform adaptive status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI across macOS, Linux, Windows, and WSL
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
 - **`backup/sabnzbd_backup.ps1`** - No admin, no service stop; parameters with defaults instead of a JSON config. Works in Windows PowerShell 5.1 and pwsh 7
@@ -175,6 +175,7 @@ git config commit.gpgsign true
 │   │   ├── init.lua                   # Resume rule for codex resume --last
 │   │   ├── rex-codex-resume.sh        # OSC 7577 resume reporter sourced by the wrappers
 │   │   ├── codex-work, codex-personal # Profile wrappers installed to ~/.local/bin
+│   │   ├── agy-rex-hook.sh            # Antigravity CLI resume report + Rex context hook
 │   │   ├── install.sh                 # Idempotent installer + rex skill setup per profile
 │   │   ├── README.md                  # Files, install behaviour
 │   │   └── tests/test-install.sh      # Offline installer and wrapper tests
