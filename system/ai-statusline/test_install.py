@@ -65,19 +65,19 @@ class TestInstaller(unittest.TestCase):
 
             # Antigravity settings updated
             agy_data = json.loads((agy_dir / "settings.json").read_text(encoding="utf-8"))
-            self.assertEqual(agy_data["statusLine"]["command"], expected_cmd)
+            self.assertEqual(agy_data["statusLine"]["command"], expected_cmd + " agy")
             self.assertTrue(agy_data["statusLine"]["enabled"])
             self.assertFalse(agy_data["statusLine"]["stack_with_default"])
 
             # Claude default preserved hooks + created backup
             claude_data = json.loads((claude_dir / "settings.json").read_text(encoding="utf-8"))
             self.assertEqual(claude_data["hooks"]["Stop"][0]["command"], "ccu.mjs sync")
-            self.assertEqual(claude_data["statusLine"]["command"], expected_cmd)
+            self.assertEqual(claude_data["statusLine"]["command"], expected_cmd + " claude")
             self.assertTrue((claude_dir / "settings.json.ai-statusline.bak").exists())
 
             # Claude personal updated
             claude_p_data = json.loads((claude_personal / "settings.json").read_text(encoding="utf-8"))
-            self.assertEqual(claude_p_data["statusLine"]["command"], expected_cmd)
+            self.assertEqual(claude_p_data["statusLine"]["command"], expected_cmd + " claude")
 
             # Codex default preserved comment, animations, and [mcp_servers.demo]
             codex_text = (codex_dir / "config.toml").read_text(encoding="utf-8")

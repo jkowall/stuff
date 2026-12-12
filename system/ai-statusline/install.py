@@ -235,15 +235,29 @@ def _bracket_delta(text):
     return delta
 
 
+PROVIDER = 'status_line_provider = { server = "ai_statusline", tool = "footer" }'
+SERVER = "[mcp_servers.ai_statusline]"
+END_SERVER = "# End ai-statusline"
+
+
 def _format_codex_block():
     items = ",\n".join(f'  "{item}"' for item in CODEX_STATUS_ITEMS)
     return [
         f"status_line = [\n{items},\n]",
         "status_line_use_colors = true",
+        PROVIDER,
     ]
 
 
-def transform_codex_toml(text, uninstall=False):
+def transform_codex_toml(text, *, runtime, uninstall=False):
+    if SERVER in text:
+        start = text.index(SERVER)
+        end = text.find(END_SERVER, start)
+        if end == -1 or "\n[" in text[start:end]:
+            raise ValueError("Unmanaged ai_statusline server in config")
+        text = text[:start].rstrip() + "\n" + text[end + len(END_SERVER):]
+        text = text.rstrip() + "\n"
+
     lines = text.splitlines()
     tui_start = None
     tui_end = len(lines)
@@ -275,6 +289,11 @@ def transform_codex_toml(text, uninstall=False):
         while i < len(body):
             line = body[i]
             match = KEY_ASSIGN_RE.match(line)
+            if line.strip() == PROVIDER:
+                i += 1
+                continue
+            if match and match.group(1) == "status_line_provider" and not uninstall:
+                raise ValueError("Another Codex status line provider is selected")
             if match and match.group(1) in ("status_line", "status_line_use_colors"):
                 val_part = _strip_toml_comment(match.group(2))
                 depth = _bracket_delta(val_part)
@@ -304,6 +323,11 @@ def transform_codex_toml(text, uninstall=False):
         if result and not result.endswith("\n"):
             result += "\n"
 
+    if not uninstall:
+        result = result.rstrip() + "\n\n" + SERVER + "\n"
+        result += "command = " + json.dumps(sys.executable, ensure_ascii=False) + "\n"
+        result += "args = " + json.dumps(["-I", str(runtime)], ensure_ascii=False) + "\n"
+        result += END_SERVER + "\n"
     if tomllib is not None and result.strip():
         tomllib.loads(result)
     return result
@@ -318,7 +342,12 @@ def patch_codex_config(config_path, uninstall=False, dry_run=False):
             return "unchanged", None
         original = ""
 
-    updated = transform_codex_toml(original, uninstall=uninstall)
+    runtime = config_path.with_name("codex_footer.py").absolute()
+    updated = transform_codex_toml(original, uninstall=uninstall, runtime=runtime)
+    if SERVER not in original and runtime.exists() and runtime.read_bytes() != (HERE / runtime.name).read_bytes():
+        raise ValueError(f"Refusing to overwrite unmanaged footer: {runtime}")
+    if not uninstall or SERVER in original:
+        install_runtime(HERE / runtime.name, runtime, uninstall=uninstall, dry_run=dry_run)
     if updated == original:
         return "unchanged", None
 
@@ -398,7 +427,7 @@ def run_install(
             cfg = d / "settings.json"
             payload = {
                 "type": "command",
-                "command": cmd,
+                "command": cmd + " agy",
                 "enabled": True,
                 "padding": 0,
                 "stack_with_default": False,
@@ -419,7 +448,7 @@ def run_install(
             cfg = d / "settings.json"
             payload = {
                 "type": "command",
-                "command": cmd,
+                "command": cmd + " claude",
                 "padding": 0,
             }
             status, backup = patch_json_statusline(

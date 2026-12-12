@@ -14,7 +14,7 @@ This directory contains system automation and maintenance scripts, organized by 
 
 ## AI CLI Status Line (`ai-statusline/`)
 
-The [AI status line](ai-statusline/README.md) provides a single adaptive terminal status bar (context bar, cache hit rate, session cost, quota remaining/reset, and non-default profile badge) for Antigravity CLI and Claude Code, plus matching `[tui]` widget config for Codex CLI. Run `python3 system/ai-statusline/install.py` (or `Install-Windows.cmd` on Windows, which also installs into WSL) from any Git or OneDrive checkout.
+The [AI status line](ai-statusline/README.md) provides a single adaptive terminal status bar (context bar, cache hit rate, session cost, quota remaining/reset, and non-default profile badge) for Antigravity CLI and Claude Code, plus a Codex CLI footer. All three show the local login email when available. Run `python3 system/ai-statusline/install.py` (or `Install-Windows.cmd` on Windows, which also installs into WSL) from any Git or OneDrive checkout.
 
 Run its offline tests with:
 

@@ -5,8 +5,10 @@ Reads session telemetry JSON from stdin and writes a single ANSI-colored line
 to stdout. Standard library only; safe across macOS, Linux, WSL, and Windows.
 """
 
+import base64
 import json
 import os
+from pathlib import Path
 import sys
 import time
 
@@ -291,6 +293,30 @@ def render_statusline(data, env=None, now=None):
     return SEP.join(segments) if segments else FALLBACK
 
 
+def login_label(client, data, env):
+    account = data.get("account") or {}
+    email = data.get("email") or (account.get("email") if isinstance(account, dict) else None)
+    if not email and client == "agy":
+        path = Path.home() / ".gemini" / "jetski-standalone-oauth-token"
+        try:
+            token = json.loads(path.read_text(encoding="utf-8"))["id_token"]
+            payload = base64.urlsafe_b64decode(token.split(".")[1] + "===")
+            email = json.loads(payload)["email"]
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            pass
+    if not email and client == "claude":
+        directory = env.get("CLAUDE_CONFIG_DIR")
+        path = Path(directory) / ".claude.json" if directory else Path.home() / ".claude.json"
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+            email = config.get("oauthAccount", {}).get("emailAddress")
+        except (OSError, ValueError, AttributeError):
+            pass
+    if isinstance(email, str) and email.isprintable() and "@" in email and len(email) <= 254:
+        return email
+    return "Login unavailable"
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         try:
@@ -303,7 +329,12 @@ def main():
             sys.stdout.write(FALLBACK + "\n")
             return 0
         data = json.loads(raw)
-        sys.stdout.write(render_statusline(data) + "\n")
+        prefix = ""
+        if len(sys.argv) > 1 and isinstance(data, dict):
+            label = login_label(sys.argv[1], data, os.environ)
+            prefix = f"{BLUE_BOLD}{label}{RST}{SEP}"
+            data["terminal_width"] = max(1, detect_terminal_width(data, os.environ) - len(label) - 3)
+        sys.stdout.write(prefix + render_statusline(data) + "\n")
     except Exception:
         sys.stdout.write(FALLBACK + "\n")
     return 0

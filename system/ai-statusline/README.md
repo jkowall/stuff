@@ -8,11 +8,21 @@ Shared status line renderer and installer for **Antigravity CLI (`agy`)**, **Cla
 |---|---|---|
 | **Antigravity CLI** | Custom shell command (`statusline.py`) | `~/.gemini/antigravity-cli/settings.json` |
 | **Claude Code** | Custom shell command (`statusline.py`) | `~/.claude/settings.json`, `~/.claude-personal/settings.json` (plus `$CLAUDE_CONFIG_DIR` if set) |
-| **Codex CLI** | Built-in `[tui]` widget array | `~/.codex/config.toml`, `~/.codex-personal/config.toml` (plus `$CODEX_HOME` if set) |
+| **Codex CLI** | Local stdio MCP footer with built-in widgets as fallback | `~/.codex/config.toml`, `~/.codex-personal/config.toml` (plus `$CODEX_HOME` if set) |
 
 `statusline.py` uses Python 3 standard library only (~35 ms per invocation on Unix, no `jq` required). Running `install.py` from any Git clone or OneDrive mirror copies `statusline.py` to a local runtime path so OneDrive locks, slow WSL `/mnt/c/` reads, or Microsoft Store Python `AppData\Local` virtualization never affect live TUI rendering:
 
 - **macOS / Linux / WSL / Windows:** `~/.local/share/ai-statusline/statusline.py`
+
+## Account display
+
+Restart each CLI after installing. The first field shows the signed-in email, including in narrow panes. It will be visible in screenshots and terminal recordings.
+
+- Codex runs `codex_footer.py` from each Codex home. The footer reads the email claim from that directory's ChatGPT ID token on each refresh. It also shows the model, reasoning level, remaining context, quota and Git branch when available. API key sessions stored in the profile show `API key`. Custom footers require Codex with `tui_extensions_statusline` enabled.
+- Claude Code uses the account in `~/.claude.json` or `$CLAUDE_CONFIG_DIR/.claude.json`.
+- Antigravity uses its local standalone ID token. Both command renderers prefer an email supplied in the status payload.
+
+These labels reflect local login metadata. They do not verify authorization or token expiry. Missing or unreadable identity data shows `Login unavailable`. No network lookup is required. Re-run the installer after restoring settings to recreate the local scripts.
 
 ## Rendered Output
 
