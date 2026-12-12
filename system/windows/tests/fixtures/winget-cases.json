@@ -42,6 +42,33 @@
         "No installed package found matching input criteria."
       ],
       "expectedIds": []
+    },
+    {
+      "name": "user-scope list --upgrade-available output (2026-12-12 run)",
+      "source": "winget",
+      "excludePackageIds": [
+        "Corsair.iCUE.5"
+      ],
+      "output": [
+        "Name              Id                      Version                       Available",
+        "-----------------------------------------------------------------------------------------------------",
+        "Claude            Anthropic.Claude        18.35363.2.0                  19.9903.1",
+        "Deno              DenoLand.Deno           2.9.8                         2.9.9",
+        "FFmpeg            Gyan.FFmpeg             9.0.2                         9.1",
+        "FFmpeg for yt-dlp yt-dlp.FFmpeg           N-127043-g5a54fcf75e-20260930 N-129398-gbfce5ca571-20261129",
+        "OpenTofu          OpenTofu.Tofu           1.13.9                        1.13.11",
+        "RipGrep MSVC      BurntSushi.ripgrep.MSVC 15.2.0                        16.0.0",
+        "6 upgrades available.",
+        "1 package(s) have pins that prevent upgrade. Use the 'winget pin' command to view and edit pins. Using the '--include-pinned' argument may show more results."
+      ],
+      "expectedIds": [
+        "Anthropic.Claude",
+        "DenoLand.Deno",
+        "Gyan.FFmpeg",
+        "yt-dlp.FFmpeg",
+        "OpenTofu.Tofu",
+        "BurntSushi.ripgrep.MSVC"
+      ]
     }
   ],
   "exitCodeCases": [

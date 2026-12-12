@@ -9,6 +9,17 @@ function Test-WingetNoApplicableExitCode {
     return @(-1978335212, -1978335189) -contains $ExitCode
 }
 
+function Test-WingetUserScopeExitCode {
+    param(
+        [Parameter(Mandatory = $true)]
+        [int]$ExitCode
+    )
+
+    # 0x8A15007D: "The requested operation is not permitted from an administrator
+    # context on packages installed within the user scope."
+    return $ExitCode -eq -1978335107
+}
+
 function ConvertFrom-WingetUpgradeOutput {
     param(
         [Parameter(Mandatory = $true)]
@@ -69,7 +80,18 @@ function ConvertFrom-WingetUpgradeOutput {
 }
 
 function Get-UserContextWingetPackageIds {
+    # Packages whose installers refuse elevation even when installed machine-wide.
+    # User-scope installs (portable zips, per-user MSIX/EXE) are discovered at run time.
     return @("Spotify.Spotify")
+}
+
+function Merge-UserContextWingetPackageIds {
+    param(
+        [string[]]$UserScopeUpgradeIds = @(),
+        [string[]]$StaticPackageIds = @(Get-UserContextWingetPackageIds)
+    )
+
+    return @(@($StaticPackageIds) + @($UserScopeUpgradeIds) | Where-Object { $_ } | Select-Object -Unique)
 }
 
 function Split-WingetUpgradeIdsByContext {
@@ -79,6 +101,7 @@ function Split-WingetUpgradeIdsByContext {
     )
 
     $UniqueIds = @($PackageIds | Where-Object { $_ } | Select-Object -Unique)
+    $UserContextPackageIds = @($UserContextPackageIds | Where-Object { $_ })
     return [pscustomobject]@{
         Elevated    = @($UniqueIds | Where-Object { $UserContextPackageIds -notcontains $_ })
         UserContext = @($UniqueIds | Where-Object { $UserContextPackageIds -contains $_ })

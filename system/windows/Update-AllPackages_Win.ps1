@@ -85,6 +85,8 @@ $SabnzbdStagingRoot = Join-Path `
     ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) `
     "Stuff.UpdateAllPackages.Staging"
 $SabnzbdLatestReleaseApi = "https://api.github.com/repos/sabnzbd/sabnzbd/releases/latest"
+# iCUE currently requires a firmware update before its package upgrade can complete.
+$WingetExcludeIds = @("Corsair.iCUE.5")
 $UserWingetTaskName = "Weekly Package Updates - User Winget"
 $UserWingetTaskPath = "\"
 $script:UserWingetTaskMayBeRunning = $false
@@ -302,6 +304,61 @@ function Get-WingetUpgradeIds {
     }
 
     return @(ConvertFrom-WingetUpgradeOutput -Output @($Output) -Source $Source -ExcludePackageIds $ExcludePackageIds)
+}
+
+function Get-WingetUserScopeUpgradeIds {
+    # Packages installed in the user scope (portable zips, per-user installers) cannot be
+    # upgraded from an elevated process (0x8A15007D), so they go to the limited task.
+    # Discovery problems are non-fatal: the static allowlist still applies.
+    param(
+        [Parameter(Mandatory = $true)]
+        $WingetPath,
+        [string[]]$ExcludePackageIds = @()
+    )
+
+    $QueryResult = Invoke-ExternalWithTimeout -FilePath $WingetPath.Source -TimeoutSeconds $QueryTimeoutSeconds -Arguments @(
+        "list", "--scope", "user", "--upgrade-available", "--source", "winget",
+        "--include-unknown", "--accept-source-agreements", "--disable-interactivity"
+    )
+    if ($QueryResult.TimedOut) {
+        Write-Log "User-scope Winget discovery timed out after $(Get-TimeoutDescription -Result $QueryResult); using the static user-context list only." -Level Warning
+        return @()
+    }
+
+    $QueryExitCode = $QueryResult.ExitCode
+    if ($QueryExitCode -ne $null -and (Test-WingetNoApplicableExitCode -ExitCode $QueryExitCode)) {
+        return @()
+    }
+    if ($QueryExitCode -ne 0 -and $QueryExitCode -ne $null) {
+        Write-Log "User-scope Winget discovery failed with exit code $QueryExitCode; using the static user-context list only." -Level Warning
+        return @()
+    }
+
+    $Output = @((($QueryResult.Output, $QueryResult.Error) -join "`n") -split '\r\n|\n|\r')
+    $Ids = @(ConvertFrom-WingetUpgradeOutput -Output $Output -Source "winget" -ExcludePackageIds $ExcludePackageIds)
+    if ($Ids.Count -gt 0) {
+        Write-Log "User-scope Winget packages with upgrades: $($Ids -join ', ')" -Level Info
+    }
+    return $Ids
+}
+
+function Get-GitForWindowsBlockingProcesses {
+    # Git for Windows' silent installer cancels when any of its binaries are running.
+    $Roots = New-Object System.Collections.Generic.List[string]
+    foreach ($KeyPath in @("Registry::HKEY_LOCAL_MACHINE\SOFTWARE\GitForWindows")) {
+        $InstallPath = "$( (Get-ItemProperty -LiteralPath $KeyPath -Name InstallPath -ErrorAction SilentlyContinue).InstallPath )".Trim()
+        if ($InstallPath) { $Roots.Add($InstallPath.TrimEnd('\') + '\') }
+    }
+    if ($Roots.Count -eq 0 -and $env:ProgramFiles) {
+        $Roots.Add((Join-Path $env:ProgramFiles "Git") + '\')
+    }
+
+    return @(
+        Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            $ProcessPath = "$($_.ExecutablePath)"
+            $ProcessPath -and @($Roots | Where-Object { $ProcessPath.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+        }
+    )
 }
 
 function Get-WingetPackageServiceState {
@@ -542,6 +599,20 @@ function Invoke-WingetExplicitUpgrades {
     $NoLongerApplicable = New-Object System.Collections.Generic.List[string]
 
     foreach ($PackageId in ($PackageIds | Where-Object { $_ } | Select-Object -Unique)) {
+        if ($PackageId -eq "Git.Git") {
+            $GitBlockers = @(Get-GitForWindowsBlockingProcesses)
+            if ($GitBlockers.Count -gt 0) {
+                $Failed.Add($PackageId)
+                Write-Log "Skipping Git.Git: its silent installer cancels while Git for Windows binaries are running. Close these processes and rerun:" -Level Warning
+                foreach ($Blocker in $GitBlockers) {
+                    $CommandLine = "$($Blocker.CommandLine)"
+                    if ($CommandLine.Length -gt 160) { $CommandLine = $CommandLine.Substring(0, 160) + "..." }
+                    Write-Log "  PID $($Blocker.ProcessId) $($Blocker.Name) (started $($Blocker.CreationDate)): $CommandLine" -Level Warning
+                }
+                continue
+            }
+        }
+
         $ServiceState = Get-WingetPackageServiceState -PackageId $PackageId
         if ($ServiceState -and $ServiceState.WasRunning) {
             Write-Log "Preserving the running state of service '$($ServiceState.Name)' during the $PackageId upgrade." -Level Info
@@ -590,6 +661,9 @@ function Invoke-WingetExplicitUpgrades {
             $Failed.Add($PackageId)
             if ($PackageId -eq "Spotify.Spotify" -and $WingetExitCode -eq -1978335146) {
                 Write-Log "Explicit upgrade could not update $PackageId because its installer prohibits elevation; update it from a normal user session. Exit code: $WingetExitCode" -Level Warning
+            }
+            elseif (Test-WingetUserScopeExitCode -ExitCode $WingetExitCode) {
+                Write-Log "Explicit upgrade could not update $PackageId because it is installed in the user scope and this process is elevated. User-scope discovery missed it; run: winget upgrade --id $PackageId -e from a normal session. Exit code: $WingetExitCode" -Level Warning
             }
             else {
                 Write-Log "Explicit upgrade failed for $PackageId with exit code: $WingetExitCode" -Level Warning
@@ -870,9 +944,10 @@ function Update-UserContextWinget {
         Restore-SabnzbdUserProcessWithPackageLock
         $WingetPath = Get-WingetCommand
         Write-Log "Found winget at: $($WingetPath.Source)" -Level Info
-        $PackageIds = @(Get-UserContextWingetPackageIds)
         $WingetLock = Enter-PackageUpdateFileLock -Path $WingetLockPath
         Write-Log "Acquired exclusive WinGet lock: $WingetLockPath" -Level Info
+        $UserScopeIds = @(Get-WingetUserScopeUpgradeIds -WingetPath $WingetPath -ExcludePackageIds $WingetExcludeIds)
+        $PackageIds = @(Merge-UserContextWingetPackageIds -UserScopeUpgradeIds $UserScopeIds)
         $ExplicitResult = Invoke-WingetExplicitUpgrades -WingetPath $WingetPath -Source "winget" -PackageIds $PackageIds
 
         if ($ExplicitResult.Failed.Count -gt 0) {
@@ -906,9 +981,6 @@ function Update-Winget {
         $WingetPath = Get-WingetCommand
         Write-Log "Found winget at: $($WingetPath.Source)" -Level Info
 
-        # iCUE currently requires a firmware update before its package upgrade can complete.
-        $WingetExcludeIds = @("Corsair.iCUE.5")
-
         $DiscoveryLock = Enter-PackageUpdateFileLock -Path $WingetLockPath
         Write-Log "Acquired exclusive WinGet lock for discovery: $WingetLockPath" -Level Info
         try {
@@ -934,7 +1006,10 @@ function Update-Winget {
             # Explicit targeting lets us skip packages that need manual intervention.
             # PowerShell also commonly needs explicit handling due to MSI detection issues.
             $ExplicitIds = Get-WingetUpgradeIds -WingetPath $WingetPath -Source "winget" -ExcludePackageIds $WingetExcludeIds
-            $ExecutionPlan = Split-WingetUpgradeIdsByContext -PackageIds $ExplicitIds
+            $UserScopeIds = @(Get-WingetUserScopeUpgradeIds -WingetPath $WingetPath -ExcludePackageIds $WingetExcludeIds)
+            $ExecutionPlan = Split-WingetUpgradeIdsByContext `
+                -PackageIds $ExplicitIds `
+                -UserContextPackageIds (Merge-UserContextWingetPackageIds -UserScopeUpgradeIds $UserScopeIds)
         }
         finally {
             $DiscoveryLock.Dispose()
@@ -1372,7 +1447,7 @@ function Update-Chocolatey {
 
         if ($IsAdmin) {
             Write-Log "Running choco upgrade..." -Level Info
-            $ChocoResult = Invoke-ExternalWithTimeout -FilePath $ChocoPath.Source -TimeoutSeconds $UpgradeTimeoutSeconds -Arguments @("upgrade", "all", "-y")
+            $ChocoResult = Invoke-ExternalWithTimeout -FilePath $ChocoPath.Source -TimeoutSeconds $UpgradeTimeoutSeconds -Arguments @("upgrade", "all", "-y", "--no-progress")
             Write-ExternalResultLog -Result $ChocoResult
             if ($ChocoResult.TimedOut) {
                 throw "Chocolatey upgrade timed out after $(Get-TimeoutDescription -Result $ChocoResult) and was terminated"

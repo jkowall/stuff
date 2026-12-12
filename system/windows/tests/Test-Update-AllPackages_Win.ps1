@@ -434,6 +434,35 @@ try {
         -Actual @($WingetExecutionPlan.UserContext) `
         -Message "Spotify was not routed exclusively to the user context."
 
+    $MergedUserContextIds = @(Merge-UserContextWingetPackageIds -UserScopeUpgradeIds @(
+            "DenoLand.Deno", "Spotify.Spotify", "", "BurntSushi.ripgrep.MSVC"))
+    Assert-SequenceEqual `
+        -Expected @("Spotify.Spotify", "DenoLand.Deno", "BurntSushi.ripgrep.MSVC") `
+        -Actual $MergedUserContextIds `
+        -Message "User-scope discovery did not merge with the static allowlist."
+    Assert-SequenceEqual `
+        -Expected @("Spotify.Spotify") `
+        -Actual @(Merge-UserContextWingetPackageIds) `
+        -Message "Failed user-scope discovery did not fall back to the static allowlist."
+
+    $DynamicPlan = Split-WingetUpgradeIdsByContext `
+        -PackageIds @("Git.Git", "DenoLand.Deno", "Gyan.FFmpeg", "Microsoft.PowerToys") `
+        -UserContextPackageIds (Merge-UserContextWingetPackageIds -UserScopeUpgradeIds @("DenoLand.Deno", "Gyan.FFmpeg"))
+    Assert-SequenceEqual `
+        -Expected @("Git.Git", "Microsoft.PowerToys") `
+        -Actual @($DynamicPlan.Elevated) `
+        -Message "User-scope packages were not removed from the elevated pass."
+    Assert-SequenceEqual `
+        -Expected @("DenoLand.Deno", "Gyan.FFmpeg") `
+        -Actual @($DynamicPlan.UserContext) `
+        -Message "User-scope packages were not routed to the user context."
+
+    Assert-True -Condition (Test-WingetUserScopeExitCode -ExitCode -1978335107) -Message "0x8A15007D was not classified as a user-scope refusal."
+    Assert-True -Condition (-not (Test-WingetUserScopeExitCode -ExitCode -1978335226)) -Message "Installer failure was misclassified as a user-scope refusal."
+
+    Assert-True -Condition ($UpdaterSource.Contains('"upgrade", "all", "-y", "--no-progress"')) -Message "Chocolatey upgrade no longer suppresses download progress in the log."
+    Assert-True -Condition ($UpdaterSource.Contains('"list", "--scope", "user", "--upgrade-available"')) -Message "User-scope Winget discovery query changed."
+
     $Fixtures = Get-Content -LiteralPath $FixturePath -Raw -ErrorAction Stop | ConvertFrom-Json
     foreach ($Case in $Fixtures.parserCases) {
         $ActualIds = @(ConvertFrom-WingetUpgradeOutput `
