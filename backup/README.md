@@ -21,7 +21,7 @@ This directory contains the backup tooling for Plex, SABnzbd, WSL distros, and s
 ```
 
 - Manifest: `C:\Users\<you>\Private\Configs\settings_backup.json` with `Destination` and `Items` (`Name`, `Path`). Paths may use `%USERPROFILE%`, `%LOCALAPPDATA%` and other environment variables, so one manifest works on any Windows machine.
-- Snapshots go to `Private\Settings\windows\<Name>\<file>`. Git in the Private repo is the history. Backup prints `git status` for the snapshot folder and never commits: review, then commit.
+- Snapshots go to `Private\Settings\windows\<Name>\<file>`. Git in the Private repo is the history. Backup commits only the snapshot folder (your other uncommitted Private changes are left alone) and pushes. If the push is rejected it rebases on the remote and retries once. `-NoCommit` copies without committing. Signing follows the repo's `commit.gpgsign`.
 - Restore saves each live file it replaces as `<file>.pre-restore-<yyyyMMdd_HHmmss>` and recreates missing parent folders. Supports `-WhatIf`.
 - Current items: Windows Terminal (stable and Preview `settings.json`), PowerShell 7 and Windows PowerShell profiles, `.gitconfig`, global git ignore, `.ssh\config`, `.wslconfig`, `.npmrc`, Claude Code `settings.json`, Codex `config.toml`.
 - Not included: SSH and GPG keys, VS Code (Settings Sync), PowerToys (use its built-in Backup & Restore), app-generated files such as `shell-integration_v1.ps1`.

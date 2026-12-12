@@ -7,7 +7,9 @@
     profiles, git, ssh config, ...) into a snapshot folder in the Private repo, where
     git keeps the history. Diff compares live files with the snapshot. Restore copies
     the snapshot back, saving each live file it replaces as <file>.pre-restore-<timestamp>.
-    No admin rights needed. Nothing is committed: review with git and commit yourself.
+    No admin rights needed. When the snapshot folder is in a git repo, Backup commits
+    the snapshot folder only (other changes in the repo are left alone) and pushes.
+    Signing follows the repo's own commit.gpgsign setting.
 
 .PARAMETER Action
     Backup (default), Diff, or Restore.
@@ -18,6 +20,9 @@
 .PARAMETER Only
     Limit the run to these item names.
 
+.PARAMETER NoCommit
+    Backup copies files but does not commit or push.
+
 .EXAMPLE
     .\settings_backup.ps1 -Action Diff
     .\settings_backup.ps1 -Action Restore -Only WindowsTerminal -WhatIf
@@ -26,7 +31,8 @@
 param(
     [ValidateSet("Backup", "Diff", "Restore")][string]$Action = "Backup",
     [string]$ConfigPath = (Join-Path $env:USERPROFILE "Private\Configs\settings_backup.json"),
-    [string[]]$Only
+    [string[]]$Only,
+    [switch]$NoCommit
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +40,13 @@ $ErrorActionPreference = "Stop"
 function Write-Log {
     param([string]$Message, [string]$Level = "INFO")
     Write-Host "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [$Level] $Message"
+}
+
+function Invoke-Git {
+    # Returns output; throws with git's own message on failure
+    $Output = & git @args 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed: $(($Output | Out-String).Trim())" }
+    return $Output | ForEach-Object { "$_" }
 }
 
 function Get-FileHashOrNull([string]$Path) {
@@ -111,14 +124,39 @@ try {
         }
     }
 
-    if ($Action -eq "Backup" -and (Test-Path -LiteralPath $Destination)) {
+    if ($Action -eq "Backup" -and -not $NoCommit -and -not $WhatIfPreference -and (Test-Path -LiteralPath $Destination)) {
         # Windows PowerShell 5.1 turns native stderr into a terminating error under "Stop"
         $ErrorActionPreference = "Continue"
-        $Repo = & git -C $Destination rev-parse --show-toplevel 2>$null
-        if ($LASTEXITCODE -eq 0 -and $Repo) {
-            $Changes = @(& git -C $Destination status --short --untracked-files=all -- .)
-            if ($Changes) { Write-Log "Uncommitted snapshot changes in $Repo (review, then commit):"; $Changes | ForEach-Object { Write-Host "  $_" } }
+        $null = & git -C $Destination rev-parse --show-toplevel 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Log "$Destination is not in a git repo; nothing committed"
+        }
+        else {
+            # Pathspec "." limits add and commit to the snapshot folder
+            $Changes = @(Invoke-Git -C $Destination status --short --untracked-files=all -- .)
+            if ($Changes) {
+                $Changes | ForEach-Object { Write-Host "  $_" }
+                Invoke-Git -C $Destination add -A -- . | Out-Null
+                Invoke-Git -C $Destination commit -q -m "Settings backup: $env:COMPUTERNAME $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -- . | Out-Null
+                Write-Log "Committed $($Changes.Count) snapshot change(s)"
+            }
             else { Write-Log "Snapshot matches the last commit" }
+
+            # Push every run, so a commit left behind by an earlier failed push still goes out
+            $null = & git -C $Destination rev-parse --abbrev-ref "@{u}" 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Log "No upstream branch; not pushed" "WARN"
+            }
+            else {
+                & git -C $Destination push -q 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    # Usually another machine pushed first; its snapshots live in a different folder
+                    Write-Log "Push rejected; rebasing on the remote and retrying"
+                    Invoke-Git -C $Destination pull -q --rebase --autostash | Out-Null
+                    Invoke-Git -C $Destination push -q | Out-Null
+                }
+                Write-Log "Pushed"
+            }
         }
     }
 }

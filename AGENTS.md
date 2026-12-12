@@ -69,7 +69,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`system/ai-statusline/`** - Cross-platform adaptive status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI across macOS, Linux, Windows, and WSL
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
 - **`backup/sabnzbd_backup.ps1`** - No admin, no service stop; parameters with defaults instead of a JSON config. Works in Windows PowerShell 5.1 and pwsh 7
-- **`backup/settings_backup.ps1`** - No admin; Backup/Diff/Restore of small settings files listed in `settings_backup.json`. Snapshots live in the Private repo and are never committed by the script. Restore keeps `.pre-restore-<ts>` copies. Works in Windows PowerShell 5.1 and pwsh 7
+- **`backup/settings_backup.ps1`** - No admin; Backup/Diff/Restore of small settings files listed in `settings_backup.json`. Backup commits only the snapshot folder in the Private repo and pushes (`-NoCommit` to skip). Restore keeps `.pre-restore-<ts>` copies. Works in Windows PowerShell 5.1 and pwsh 7
 - **`backup/wsl_backup.ps1`** - Requires admin privileges, purges distro `/tmp`, runs `wsl --shutdown` (asks first unless `-Force`), compacts the VHDX, then exports and archives
 
 ### Workflow Skill Guidelines

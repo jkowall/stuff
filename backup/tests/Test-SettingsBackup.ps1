@@ -74,6 +74,37 @@ try {
     $Run = & $Script -ConfigPath (Join-Path $Root "absent.json") 6>$null
     Assert-True ($LASTEXITCODE -eq 1) "Missing config exits 1"
 
+    # Commit and push: snapshot inside a git repo with a local bare remote
+    $ErrorActionPreference = "Continue"
+    $Remote = Join-Path $Root "remote.git"
+    $Repo = Join-Path $Root "repo"
+    git init -q --bare $Remote 2>&1 | Out-Null
+    git clone -q $Remote $Repo 2>&1 | Out-Null
+    git -C $Repo config commit.gpgsign false
+    Set-Content -Path (Join-Path $Repo "other.txt") -Value 'unrelated'
+    git -C $Repo add other.txt
+    git -C $Repo commit -q -m init 2>&1 | Out-Null
+    git -C $Repo push -q -u origin HEAD 2>&1 | Out-Null
+    Set-Content -Path (Join-Path $Repo "other.txt") -Value 'unrelated, uncommitted'
+    $ErrorActionPreference = "Stop"
+    @{
+        Destination = (Join-Path $Repo "Settings")
+        Items       = @(@{ Name = "A"; Path = (Join-Path $Live "a.json") })
+    } | ConvertTo-Json -Depth 4 | Set-Content -Path $Config
+
+    Invoke-Settings @{ Action = "Backup"; NoCommit = $true } | Out-Null
+    Assert-True (@(git -C $Repo log --oneline).Count -eq 1) "Backup -NoCommit does not commit"
+
+    $Run = Invoke-Settings @{ Action = "Backup" }
+    Assert-True ($Run.Exit -eq 0) "Backup with git exits 0"
+    Assert-True (@(git -C $Repo log --oneline).Count -eq 2) "Backup commits the snapshot"
+    Assert-True ((git -C $Repo rev-parse HEAD) -eq (git -C $Remote rev-parse HEAD)) "Backup pushes the commit"
+    Assert-True ((git -C $Repo status --short) -match 'other\.txt') "Backup leaves unrelated changes uncommitted"
+    Assert-True (@(git -C $Repo show --name-only --format= HEAD) -contains 'Settings/A/a.json') "Commit holds only the snapshot"
+
+    $Run = Invoke-Settings @{ Action = "Backup" }
+    Assert-True (@(git -C $Repo log --oneline).Count -eq 2) "Unchanged backup makes no commit"
+
     Write-Host "PASS: $TestsRun assertions"
 }
 finally {
