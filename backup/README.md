@@ -1,6 +1,6 @@
 # Backup Scripts
 
-This directory contains the backup tooling for Plex, SABnzbd, and WSL distros.
+This directory contains the backup tooling for Plex, SABnzbd, WSL distros, and small settings files.
 
 ## Scripts
 
@@ -9,6 +9,25 @@ This directory contains the backup tooling for Plex, SABnzbd, and WSL distros.
 | `plex_backup.ps1` | Stops Plex, copies its data, restarts it, and writes a verified zstd `.7z` archive |
 | `sabnzbd_backup.ps1` | SABnzbd `sabnzbd.ini` and `admin\` backup to a verified, timestamped zip; SABnzbd keeps running |
 | `wsl_backup.ps1` | WSL distro backup: purge `/tmp`, compact the VHDX, export, 7z, verify, rotate |
+| `settings_backup.ps1` | Small settings files (Terminal, PowerShell profiles, git, ssh config, ...) snapshotted into the Private repo, with diff and restore |
+
+## Settings Backup
+
+```powershell
+.\settings_backup.ps1                                   # Backup: copy live files into the snapshot
+.\settings_backup.ps1 -Action Diff                      # Same / Changed / LiveMissing / SnapshotMissing per item
+.\settings_backup.ps1 -Action Restore -Only WindowsTerminal -WhatIf
+.\settings_backup.ps1 -Action Restore                   # restore everything that differs
+```
+
+- Manifest: `C:\Users\<you>\Private\Configs\settings_backup.json` with `Destination` and `Items` (`Name`, `Path`). Paths may use `%USERPROFILE%`, `%LOCALAPPDATA%` and other environment variables, so one manifest works on any Windows machine.
+- Snapshots go to `Private\Settings\windows\<Name>\<file>`. Git in the Private repo is the history. Backup commits only the snapshot folder (your other uncommitted Private changes are left alone) and pushes. If the push is rejected it rebases on the remote and retries once. `-NoCommit` copies without committing. Signing follows the repo's `commit.gpgsign`.
+- Restore saves each live file it replaces as `<file>.pre-restore-<yyyyMMdd_HHmmss>` and recreates missing parent folders. Supports `-WhatIf`.
+- Current items: Windows Terminal (stable and Preview `settings.json`), PowerShell 7 and Windows PowerShell profiles, `.gitconfig`, global git ignore, `.ssh\config`, `.wslconfig`, `.npmrc`, Claude Code `settings.json`, Codex `config.toml`.
+- Not included: SSH and GPG keys, VS Code (Settings Sync), PowerToys (use its built-in Backup & Restore), app-generated files such as `shell-integration_v1.ps1`.
+- One-off app exports that cannot be restored by path (mobileconfigs, iStat Menus, FoxyProxy) live in `Private\Settings\exports\`.
+- No admin rights. Works in Windows PowerShell 5.1 and pwsh 7. Offline test: `backup\tests\Test-SettingsBackup.ps1`.
+- macOS twin: not built yet; the handoff prompt is kept in OneDrive (`personal\Settings-Backup-Mac-Handoff.md`).
 
 ## SABnzbd Backup
 
