@@ -1117,6 +1117,35 @@ verify_npm_channel_package() {
     return 0
 }
 
+# Interactive Codex sessions run through a per-CODEX_HOME app-server daemon with its own pinned copy of the
+# CLI, so the npm update alone leaves it on the old version (and the server hides newer models from it).
+# Re-pin each daemon that differs from the CLI. This restarts the daemon and interrupts running Codex work.
+CODEX_DAEMON_HOMES=("${HOME}/.codex" "${HOME}/.codex-personal")
+
+sync_codex_daemons() {
+    local binary_path="$1"
+    local cli_version="$2"
+    local failed=0 home daemon_version
+
+    for home in "${CODEX_DAEMON_HOMES[@]}"; do
+        [ -d "${home}/packages/app-server-daemon" ] || continue
+        daemon_version="$(CODEX_HOME="$home" run_with_timeout 60 "$binary_path" app-server daemon version 2>/dev/null \
+            | sed -n 's/.*"managedCodexVersion":"\([^"]*\)".*/\1/p')" || true
+        if [ "$daemon_version" = "$cli_version" ]; then
+            continue
+        fi
+        log "Info" "Re-pinning Codex app-server daemon in ${home} from ${daemon_version:-unknown} to ${cli_version}"
+        if CODEX_HOME="$home" run_logged_with_timeout "$UPDATE_COMMAND_TIMEOUT_SECONDS" \
+            "$binary_path" app-server daemon update --from-cli -y >/dev/null; then
+            log "Success" "Codex app-server daemon in ${home} pinned to ${cli_version}"
+        else
+            failed=1
+            log "Warning" "Codex app-server daemon update failed in ${home}"
+        fi
+    done
+    return "$failed"
+}
+
 update_npm() {
     if ! command -v npm >/dev/null 2>&1; then
         log "Info" "NPM not installed. Skipping."
@@ -1238,6 +1267,9 @@ for package, versions in data.items():
         if [ "$current_version" = "$channel_version" ] \
             && verify_npm_channel_package "$package_name" "$channel_version" "$binary_path"; then
             log "Success" "NPM channel package is current and healthy: ${package_name}@${channel_version}"
+            if [ "$package_name" = "@openai/codex" ] && ! sync_codex_daemons "$binary_path" "$channel_version"; then
+                failed=$((failed + 1))
+            fi
             continue
         fi
 
@@ -1248,6 +1280,9 @@ for package, versions in data.items():
         if [ "$install_rc" -eq 0 ] \
             && verify_npm_channel_package "$package_name" "$channel_version" "$binary_path"; then
             log "Success" "NPM channel package updated and verified: ${package_name}@${channel_version}"
+            if [ "$package_name" = "@openai/codex" ] && ! sync_codex_daemons "$binary_path" "$channel_version"; then
+                failed=$((failed + 1))
+            fi
         else
             failed=$((failed + 1))
             if [ "$install_rc" -eq 124 ]; then

@@ -834,6 +834,38 @@ MOCK
     assert_contains "$LOG_FILE" "Unmanaged copy of @openai/codex@0.146.0 in ${NVM_DIR}/versions/node/v24.0.0"
 )
 
+test_codex_daemon_sync() (
+    source "$UPDATER_SCRIPT"
+
+    local fixture_dir="${TEST_ROOT}/codex daemons"
+    local calls_file="${fixture_dir}/calls"
+    mkdir -p "${fixture_dir}/current/packages/app-server-daemon" \
+        "${fixture_dir}/stale/packages/app-server-daemon" "${fixture_dir}/absent"
+    LOG_FILE="${fixture_dir}/updater.log"
+    : > "$LOG_FILE"
+    : > "$calls_file"
+    CODEX_DAEMON_HOMES=("${fixture_dir}/current" "${fixture_dir}/stale" "${fixture_dir}/absent")
+
+    local mock_codex="${fixture_dir}/codex"
+    cat > "$mock_codex" <<MOCK
+#!/bin/bash
+printf '%s %s\n' "\$CODEX_HOME" "\$*" >> "$calls_file"
+case "\$CODEX_HOME" in
+    */current) v="0.178.0" ;;
+    *) v="0.162.0" ;;
+esac
+[ "\$*" = "app-server daemon version" ] && printf '{"status":"running","managedCodexVersion":"%s"}\n' "\$v"
+exit 0
+MOCK
+    chmod 755 "$mock_codex"
+
+    sync_codex_daemons "$mock_codex" "0.178.0" >/dev/null || fail "daemon sync must succeed"
+    assert_contains "$calls_file" "${fixture_dir}/stale app-server daemon update --from-cli -y"
+    assert_not_contains "$calls_file" "${fixture_dir}/current app-server daemon update"
+    assert_not_contains "$calls_file" "${fixture_dir}/absent"
+    assert_contains "$LOG_FILE" "from 0.162.0 to 0.178.0"
+)
+
 assert_contains "$UPDATER_SCRIPT" 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then'
 assert_contains "$SETUP_SCRIPT" 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then'
 assert_contains "$UPDATER_SCRIPT" 'managed_packages.add("@anthropic-ai/claude-code")'
@@ -873,6 +905,8 @@ test_uv_tool_fallback_without_pipx
 printf 'PASS: uv tool fallback\n'
 test_npm_channel_shadow_warning
 printf 'PASS: stale npm channel copies in other prefixes are flagged\n'
+test_codex_daemon_sync
+printf 'PASS: stale Codex app-server daemons are re-pinned to the CLI\n'
 if [ -x /usr/bin/plutil ]; then
     test_launchd_rendering
     printf 'PASS: launchd rendering policy\n'
