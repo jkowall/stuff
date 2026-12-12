@@ -17,6 +17,9 @@
     Use -DryRun to run the preflight checks and see what would be copied without
     stopping Plex or writing anything.
 
+    Use -Unattended for scheduled runs: no prompts and no self-elevation (run it
+    elevated), and the backup is skipped if anyone is watching Plex.
+
 .NOTES
     Prerequisite: NanaZip (winget install M2Team.NanaZip). The archive uses zstd, so
     restoring needs NanaZip or 7-Zip-zstd; stock 7-Zip cannot extract it.
@@ -24,7 +27,8 @@
     Compatible with Windows PowerShell 5.1 and PowerShell 7.
 #>
 param(
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$Unattended
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +36,10 @@ $ErrorActionPreference = 'Stop'
 # Self-elevation (not needed for a dry run)
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $DryRun -and -not $IsAdmin) {
+    if ($Unattended) {
+        Write-Error "-Unattended requires an elevated session (scheduled task with highest privileges)."
+        exit 1
+    }
     Write-Host "Requesting administrator privileges..."
     $HostExe = (Get-Process -Id $PID).Path
     $ElevArgs = "-NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`""
@@ -70,7 +78,7 @@ $ExcludeDirNames  = @("Indexes", "Thumbnails")
 # Plex's own rolling DB copies (e.g. com.plexapp.plugins.library.db-2026-12-09) and temp files
 $ExcludeFiles     = @("*.db-20??-??-??", "*.tmp*")
 $CompressionArgs  = @("-t7z", "-m0=zstd", "-mx=3", "-mmt=on")
-$MaxBackups       = 2
+$MaxBackups       = 8
 $PlexApi          = "http://127.0.0.1:32400"
 
 $Timestamp      = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -245,7 +253,12 @@ try {
         }
     }
 
-    foreach ($p in @($TempWorkingPath, $BackupDestination)) {
+    # Plex's own rolling DB backups (Settings > Scheduled Tasks > backup directory). Plex skips
+    # its backup when this folder is missing, so recreate it if something deleted it.
+    $PlexDbBackupPath = (Get-ItemProperty "HKCU:\SOFTWARE\Plex, Inc.\Plex Media Server" -ErrorAction SilentlyContinue).ButlerDatabaseBackupPath
+    if ($PlexDbBackupPath) { Write-Log "Plex DB backup folder: $PlexDbBackupPath" }
+
+    foreach ($p in @($TempWorkingPath, $BackupDestination, $PlexDbBackupPath) | Where-Object { $_ }) {
         if (-not (Test-Path -LiteralPath $p)) {
             if ($DryRun) { Write-Log "Would create: $p" }
             else { New-Item -ItemType Directory -Path $p | Out-Null; Write-Log "Created: $p" }
@@ -284,6 +297,11 @@ try {
     if ($Watching.Count -gt 0) {
         Write-Log "Active Plex playback:" -Level "WARN"
         $Watching | ForEach-Object { Write-Log "  $_" -Level "WARN" }
+        if ($Unattended -and -not $DryRun) {
+            Write-Log "Unattended run: skipping backup so playback is not interrupted; Plex was not touched." -Level "WARN"
+            $Outcome = "Aborted"
+            return
+        }
         if (-not $DryRun) {
             $answer = Read-Host "Stopping Plex will interrupt this playback. Stop Plex anyway? [y/N]"
             if ($answer -notmatch '^(y|yes)$') {

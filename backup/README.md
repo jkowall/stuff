@@ -54,11 +54,22 @@ Keys: `PlexDataPath` (the folder containing `Plex Media Server`), `BackupDestina
 ```powershell
 .\plex_backup.ps1 -DryRun   # checks, active sessions, size and free space; touches nothing, no admin needed
 .\plex_backup.ps1           # real run; self-elevates and keeps the window open
+.\plex_backup.ps1 -Unattended   # scheduled run; must already be elevated, never prompts
 ```
 
-If someone is watching Plex, the script lists the sessions and asks before stopping it. Anything other than `y` cancels without touching Plex.
+If someone is watching Plex, the script lists the sessions and asks before stopping it. Anything other than `y` cancels without touching Plex. With `-Unattended` it skips the backup instead of asking.
 
-Archives are named `PlexBackup_<yyyyMMdd_HHmmss>.7z` with a matching `.log`. The newest 2 are kept. Failed runs leave `PlexBackup_<ts>_FAILED.log` (pruned after 30 days). Retention only touches files with these exact names, so the destination can be a shared folder.
+Scheduled weekly (Sunday 4:30 AM) by the `Plex Weekly Backup` task, which runs as the PlexService account with highest privileges (S4U logon, so no stored password and no logged-on session needed):
+
+```powershell
+$a = New-ScheduledTaskAction -Execute "C:\Program Files\PowerShell\7\pwsh.exe" -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Users\jkowa\OneDrive\Stuff\backup\plex_backup.ps1" -Unattended'
+$t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 4:30AM
+$p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName "Plex Weekly Backup" -Action $a -Trigger $t -Principal $p -Settings $s
+```
+
+Archives are named `PlexBackup_<yyyyMMdd_HHmmss>.7z` with a matching `.log`. The newest 8 are kept. Failed runs leave `PlexBackup_<ts>_FAILED.log` (pruned after 30 days). Retention only touches files with these exact names, so the destination can be a shared folder.
 
 ### What is backed up
 
@@ -66,6 +77,10 @@ Archives are named `PlexBackup_<yyyyMMdd_HHmmss>.7z` with a matching `.log`. The
 - Registry: `HKCU\Software\Plex, Inc.\Plex Media Server` (server identity, `PlexOnlineToken`, all settings) and the HKLM install key. The HKCU export must run as the account PlexService uses; the script checks this.
 
 The archive contains your Plex token. Treat it as sensitive.
+
+### Plex's own database backups
+
+Plex separately writes dated database copies every 3 days to the folder set in Settings > Scheduled Tasks (currently `E:\jonah\bak\plex-db`) and prunes them itself. Do not delete that folder: Plex skips its backup when it is missing. The script recreates it on each run if needed.
 
 ### Restore
 
