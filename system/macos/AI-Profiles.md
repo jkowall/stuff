@@ -99,7 +99,7 @@ After a reboot or server restart, Rex brings back sessions, tabs, panes and thei
 | Copilot CLI | Copilot itself | `copilot --resume <uuid>` |
 | Codex (both profiles) | `~/.local/lib/rex-codex-resume.sh`, sourced by `codex-work` / `codex-personal` | `codex resume --last` in the saved cwd, with `CODEX_HOME` kept |
 
-Codex has no built-in reporter, and its hooks run in the app-server daemon, which is not on the pane's tty, so a hook cannot report. The wrapper therefore sends the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume.md) report (OSC 7577, signed with `$OSC7577_TOKEN`) itself, only for the interactive TUI (no args, flags, or `resume`). Rex rejects a report whose pid is not yet running the named program (`program_differs`), so a background helper waits until the wrapper has exec'd into `codex` before reporting. `~/.config/rex/init.lua` trusts it:
+Codex has no built-in reporter, and its hooks run in the app-server daemon, which is not on the pane's tty, so a hook cannot report. The wrapper therefore sends the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume.md) report (OSC 7577, signed with `$OSC7577_TOKEN`) itself, only for the interactive TUI (no args, flags, or `resume`). Rex rejects a report whose pid is not yet running the named program (`program_differs`), so a background helper waits until the wrapper has exec'd into `codex` before reporting. `~/.config/rex/init.lua` trusts it. The files and their installer live in [`system/rex/`](../rex/README.md); edit them there and run `bash system/rex/install.sh`.
 
 ```lua
 rex.set("resume.trust.codex-last", {

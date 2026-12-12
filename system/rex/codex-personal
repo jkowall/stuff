@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Codex CLI under the personal account (isolated CODEX_HOME: auth, config, MCP, history).
+export CODEX_HOME="$HOME/.codex-personal"
+. "$HOME/.local/lib/rex-codex-resume.sh" "$@"
+exec codex "$@"

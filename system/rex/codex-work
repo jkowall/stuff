@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Codex CLI under the work account (default CODEX_HOME=~/.codex). Exists so Rex can resume it.
+unset CODEX_HOME
+. "$HOME/.local/lib/rex-codex-resume.sh" "$@"
+exec codex "$@"

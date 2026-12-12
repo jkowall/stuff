@@ -8,6 +8,7 @@ This directory contains system automation and maintenance scripts, organized by 
 - **`windows/`**: Windows-specific PowerShell scripts.
 - **`linux/`**: Linux-specific shell scripts.
 - **`ai-statusline/`**: Cross-platform AI CLI status line (`statusline.py`) and multi-profile installer for Antigravity CLI, Claude Code, and Codex CLI (macOS, Linux, Windows, and WSL).
+- **[`rex/`](rex/README.md)**: Rex terminal config and Codex resume wrappers (macOS), with an idempotent installer.
 - **`bypass-paywalls-updater/`**: Shared Python updater with macOS and Windows installers.
 - **[`home-assistant/`](home-assistant/README.md)**: Home Assistant and SPAN Panel setup, energy dashboards, and verification.
 

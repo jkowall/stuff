@@ -4,3 +4,4 @@
 *.psd1 text
 # Shell scripts must stay LF on every platform.
 *.sh text eol=lf
+system/rex/codex-* text eol=lf
