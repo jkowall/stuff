@@ -10,6 +10,7 @@ This directory contains the backup tooling for Plex, SABnzbd, WSL distros, and s
 | `sabnzbd_backup.ps1` | SABnzbd `sabnzbd.ini` and `admin\` backup to a verified, timestamped zip; SABnzbd keeps running |
 | `wsl_backup.ps1` | WSL distro backup: purge `/tmp`, compact the VHDX, export, 7z, verify, rotate |
 | `settings_backup.ps1` | Small settings files (Terminal, PowerShell profiles, git, ssh config, ...) snapshotted into the Private repo, with diff and restore |
+| `settings_backup.sh` | macOS twin of `settings_backup.ps1`: same manifest schema, actions, and git behaviour |
 
 ## Settings Backup
 
@@ -27,7 +28,22 @@ This directory contains the backup tooling for Plex, SABnzbd, WSL distros, and s
 - Not included: SSH and GPG keys, VS Code (Settings Sync), PowerToys (use its built-in Backup & Restore), app-generated files such as `shell-integration_v1.ps1`.
 - One-off app exports that cannot be restored by path (mobileconfigs, iStat Menus, FoxyProxy) live in `Private\Settings\exports\`.
 - No admin rights. Works in Windows PowerShell 5.1 and pwsh 7. Offline test: `backup\tests\Test-SettingsBackup.ps1`.
-- macOS twin: not built yet; the handoff prompt is kept in OneDrive (`personal\Settings-Backup-Mac-Handoff.md`).
+
+### macOS
+
+```bash
+backup/settings_backup.sh                               # Backup: copy live files into the snapshot, commit, push
+backup/settings_backup.sh diff                          # Same / Changed / LiveMissing / SnapshotMissing / BothMissing
+backup/settings_backup.sh restore --only RexConfig --dry-run
+backup/settings_backup.sh restore                       # restore everything that differs
+```
+
+- Manifest: `~/Private/Configs/settings_backup_mac.json`, same schema as Windows. Paths may use `~`, `$HOME` and other environment variables. Override with `--config`.
+- Snapshots go to `~/Private/Settings/macos/<Name>/<file>`. Commit, push, rebase-and-retry, and signing work as on Windows. `--no-commit` copies without committing; `--dry-run` reports what Backup or Restore would do and changes nothing.
+- `--only` takes item names, repeated or comma-separated. Restore keeps `.pre-restore-<yyyyMMdd_HHmmss>` copies and the live file's permissions.
+- Current items: `.zshrc`, Starship, `.gitconfig`, global git ignore, `.ssh/config`, Rex `init.lua`, Ghostty config, Claude Code `settings.json` and Codex `config.toml` for both the work and personal profiles (see `system/macos/AI-Profiles.md`).
+- Not included: keys, `auth.json`, `.claude.json`, keychain items, session folders, files owned by PersonalBrain, app-synced settings.
+- Runs on the macOS system bash 3.2; needs `python3`, `shasum`, `git`. Offline test: `/bin/bash backup/tests/test-settings-backup.sh`.
 
 ## SABnzbd Backup
 

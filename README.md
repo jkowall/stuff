@@ -22,6 +22,7 @@ A collection of PowerShell and shell scripts for system automation, backup, and 
 | [`plex_backup.ps1`](backup/plex_backup.ps1) | Backup Plex Media Server data and registry settings to a compressed 7z archive. Handles service stop/start automatically. |
 | [`wsl_backup.ps1`](backup/wsl_backup.ps1) | Back up WSL distros: purge `/tmp`, fstrim, compact the VHDX, export, compress to 7z, verify, and rotate. Shuts down WSL (asks first). |
 | [`settings_backup.ps1`](backup/settings_backup.ps1) | Snapshot small settings files (Windows Terminal, PowerShell profiles, git, ssh config, AI CLI settings) into the Private repo, diff them against live, and restore them. |
+| [`settings_backup.sh`](backup/settings_backup.sh) | macOS twin of `settings_backup.ps1` (zsh, git, ssh, Rex, Ghostty, AI CLI settings). |
 | [`sabnzbd_backup.ps1`](backup/sabnzbd_backup.ps1) | Backup SABnzbd config and admin state (history, queue, RSS) to a verified, timestamped zip with retention. Runs while SABnzbd is up; parameters instead of a config file. |
 
 ### Workflow Skills
@@ -142,6 +143,7 @@ Backup actions use external JSON config files stored in your **Private repositor
 | `plex_backup.json` | `plex_backup.ps1` | `PlexDataPath`, `BackupDestination`, `TempWorkingPath`, `7ZipPath` |
 | `wsl_backup.json` | `wsl_backup.ps1` | `Distros`, `BackupDestination`, `TempWorkingPath`, `7ZipPath`, `MaxBackups` |
 | `settings_backup.json` | `settings_backup.ps1` | `Destination`, `Items` (`Name`, `Path`) |
+| `settings_backup_mac.json` | `settings_backup.sh` | `Destination`, `Items` (`Name`, `Path`) |
 
 ### Example Config Templates
 

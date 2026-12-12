@@ -38,6 +38,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 | `plex_backup.json` | Local paths for Plex data, backups, and tools |
 | `wsl_backup.json` | WSL distros to back up, backup and temp paths, 7-Zip path, retention |
 | `settings_backup.json` | Settings files to snapshot and the snapshot folder (`Private\Settings\windows`) |
+| `settings_backup_mac.json` | macOS settings files to snapshot and the snapshot folder (`~/Private/Settings/macos`) |
 
 **Never hardcode credentials or sensitive personal data directly in scripts.** Always ensure scripts point to the centralized location in the `Private` repository.
 
@@ -70,6 +71,7 @@ All sensitive JSON config files are now stored in a dedicated **Private reposito
 - **`backup/plex_backup.ps1`** - Requires admin privileges, stops Plex services during backup
 - **`backup/sabnzbd_backup.ps1`** - No admin, no service stop; parameters with defaults instead of a JSON config. Works in Windows PowerShell 5.1 and pwsh 7
 - **`backup/settings_backup.ps1`** - No admin; Backup/Diff/Restore of small settings files listed in `settings_backup.json`. Backup commits only the snapshot folder in the Private repo and pushes (`-NoCommit` to skip). Restore keeps `.pre-restore-<ts>` copies. Works in Windows PowerShell 5.1 and pwsh 7
+- **`backup/settings_backup.sh`** - macOS twin of `settings_backup.ps1` using `settings_backup_mac.json`; same actions, commit, and push behaviour. Must run on the system bash 3.2
 - **`backup/wsl_backup.ps1`** - Requires admin privileges, purges distro `/tmp`, runs `wsl --shutdown` (asks first unless `-Force`), compacts the VHDX, then exports and archives
 
 ### Workflow Skill Guidelines
@@ -150,7 +152,9 @@ git config commit.gpgsign true
 │   ├── plex_backup.ps1               # Plex Media Server backup
 │   ├── sabnzbd_backup.ps1            # SABnzbd config + admin state backup
 │   ├── settings_backup.ps1           # Small settings backup, diff, restore
+│   ├── settings_backup.sh            # macOS twin of settings_backup.ps1
 │   ├── tests/Test-SettingsBackup.ps1 # Offline settings backup tests
+│   ├── tests/test-settings-backup.sh # Offline macOS settings backup tests
 │   └── wsl_backup.ps1                # WSL distro compaction and backup
 │
 ├── skills/                            # Portable workflow skills
@@ -211,6 +215,7 @@ git config commit.gpgsign true
 - Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\system\windows\tests\Test-Update-AllPackages_Win.ps1` for offline Windows parser, status-record, and scheduler-rendering coverage.
 - `backup/plex_backup.ps1` requires Plex to be installed and admin rights
 - Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backup\tests\Test-SettingsBackup.ps1` (and the same with `pwsh`) for offline settings backup, diff, and restore coverage.
+- Run `/bin/bash backup/tests/test-settings-backup.sh` for the macOS settings backup (same cases, plus push rejection and `~`/`$HOME` expansion).
 - `backup/sabnzbd_backup.ps1 -Destination <scratch dir> -Keep 2` exercises backup, verification, and retention without touching the real backup folder
 - `system/Update-CloudflareDNS.ps1` makes live API calls; test with caution
 - Media scripts require FFmpeg, yt-dlp, and scdl installed
