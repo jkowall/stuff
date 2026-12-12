@@ -27,7 +27,7 @@ This directory contains the backup tooling for Plex, SABnzbd, WSL distros, and s
 - Not included: SSH and GPG keys, VS Code (Settings Sync), PowerToys (use its built-in Backup & Restore), app-generated files such as `shell-integration_v1.ps1`.
 - One-off app exports that cannot be restored by path (mobileconfigs, iStat Menus, FoxyProxy) live in `Private\Settings\exports\`.
 - No admin rights. Works in Windows PowerShell 5.1 and pwsh 7. Offline test: `backup\tests\Test-SettingsBackup.ps1`.
-- macOS twin: handoff prompt in `Private\Settings\MAC_HANDOFF.md`.
+- macOS twin: not built yet; the handoff prompt is kept in OneDrive (`personal\Settings-Backup-Mac-Handoff.md`).
 
 ## SABnzbd Backup
 
