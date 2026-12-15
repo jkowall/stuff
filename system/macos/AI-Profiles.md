@@ -88,7 +88,7 @@ CLAUDE_CONFIG_DIR=~/.claude-personal CODEX_HOME=~/.codex-personal rex skill stat
 | Claude personal | `~/.claude-personal/skills/rex` | `~/.claude-personal/settings.json` |
 | Codex work and personal | `~/.agents/skills/rex` (shared) | `~/.codex/hooks.json`, `~/.codex-personal/hooks.json` |
 
-Codex skips a new hook until it is approved with `/hooks` in that profile. Session naming is on in both profiles (`rex skill setup --session-naming`): each agent renames its Rex session after its task on the first real request. Keep the same choice in both profiles, or Rex's hook reports the setup as out of date; `install.sh` keeps whatever choice is installed, and the `agy` hook copies the flag from the Claude hook. With several agents in one session (`Pers`, `Work`) they rename it in turn, so prefer one session per task, or turn it off with `--session-naming=false`.
+Codex skips a new hook until it is approved with `/hooks` in that profile. Session naming is off in both profiles (`rex skill setup --session-naming=false`), because with several agents in one session (`Pers`, `Work`) each renamed it after its own task, overwriting the label. Keep the same choice in both profiles, or Rex's hook reports the setup as out of date; `install.sh` keeps whatever choice is installed, and the `agy` hook copies the flag from the Claude hook. To turn it back on, run setup per profile with `--session-naming`.
 
 ### Resume after reboot
 
