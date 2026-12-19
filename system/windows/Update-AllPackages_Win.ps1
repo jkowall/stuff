@@ -81,12 +81,17 @@ $QueryTimeoutSeconds = $QueryTimeoutMinutes * 60
 $UpdateMutexName = "Global\Stuff.UpdateAllPackages.Win"
 $WingetLockPath = Join-Path $LogDir "Update-AllPackages_Win_Winget.lock"
 $SabnzbdRestartMarkerPrefix = "Update-AllPackages_Win_RestartSABnzbd_"
+# Restart markers stay out of OneDrive: its sync turns files into cloud reparse
+# points, which the helper rejects, so a marker in $LogDir is never honored.
+$SabnzbdRestartMarkerDir = Join-Path $env:LOCALAPPDATA "Stuff.UpdateAllPackages"
 $SabnzbdStagingRoot = Join-Path `
     ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) `
     "Stuff.UpdateAllPackages.Staging"
 $SabnzbdLatestReleaseApi = "https://api.github.com/repos/sabnzbd/sabnzbd/releases/latest"
 # iCUE currently requires a firmware update before its package upgrade can complete.
-$WingetExcludeIds = @("Corsair.iCUE.5")
+# Spotify updates itself (staged in %LOCALAPPDATA%\Spotify\Update, applied on restart),
+# and its installer exits 26 whenever the app is open, so winget only adds failures.
+$WingetExcludeIds = @("Corsair.iCUE.5", "Spotify.Spotify")
 $UserWingetTaskName = "Weekly Package Updates - User Winget"
 $UserWingetTaskPath = "\"
 $script:UserWingetTaskMayBeRunning = $false
@@ -598,7 +603,28 @@ function Invoke-WingetExplicitUpgrades {
     $Failed = New-Object System.Collections.Generic.List[string]
     $NoLongerApplicable = New-Object System.Collections.Generic.List[string]
 
-    foreach ($PackageId in ($PackageIds | Where-Object { $_ } | Select-Object -Unique)) {
+    # Packages blocked by another Windows Installer transaction (1618) are appended
+    # once and retried after the first pass, when that transaction has finished.
+    $Queue = New-Object System.Collections.Generic.List[string]
+    foreach ($Id in ($PackageIds | Where-Object { $_ } | Select-Object -Unique)) { $Queue.Add($Id) }
+    $FirstPassCount = $Queue.Count
+    $RetryWaitDone = $false
+
+    for ($QueueIndex = 0; $QueueIndex -lt $Queue.Count; $QueueIndex++) {
+        $PackageId = $Queue[$QueueIndex]
+        $IsRetry = $QueueIndex -ge $FirstPassCount
+        if ($IsRetry -and -not $RetryWaitDone) {
+            $RetryWaitDone = $true
+            $RetryIds = @($Queue.GetRange($QueueIndex, $Queue.Count - $QueueIndex))
+            Write-Log "Waiting up to 10 minutes for Windows Installer to finish its current transaction before retrying: $($RetryIds -join ', ')" -Level Info
+            if (-not (Wait-WindowsInstallerIdle -TimeoutSeconds 600)) {
+                foreach ($RetryId in $RetryIds) { $Failed.Add($RetryId) }
+                Write-Log "Windows Installer was still busy after 10 minutes; not retrying: $($RetryIds -join ', ')" -Level Warning
+                break
+            }
+            Write-Log "Windows Installer is idle; retrying blocked packages." -Level Info
+        }
+
         if ($PackageId -eq "Git.Git") {
             $GitBlockers = @(Get-GitForWindowsBlockingProcesses)
             if ($GitBlockers.Count -gt 0) {
@@ -618,15 +644,17 @@ function Invoke-WingetExplicitUpgrades {
             Write-Log "Preserving the running state of service '$($ServiceState.Name)' during the $PackageId upgrade." -Level Info
         }
 
-        Write-Log "Running: winget upgrade --id $PackageId -e --source $Source --include-unknown --accept-package-agreements --accept-source-agreements" -Level Info
+        # --silent: unattended runs must never wait on an installer prompt; winget's
+        # default silent-with-progress mode let Elgato Control Center's MSI block for hours.
+        Write-Log "Running: winget upgrade --id $PackageId -e --source $Source --include-unknown --silent --accept-package-agreements --accept-source-agreements" -Level Info
         $UpgradeResult = Invoke-ExternalWithTimeout -FilePath $WingetPath.Source -TimeoutSeconds $UpgradeTimeoutSeconds -Arguments @(
-            "upgrade", "--id", $PackageId, "-e", "--source", $Source, "--include-unknown",
+            "upgrade", "--id", $PackageId, "-e", "--source", $Source, "--include-unknown", "--silent",
             "--accept-package-agreements", "--accept-source-agreements"
         )
         Write-ExternalResultLog -Result $UpgradeResult
         $WingetExitCode = $UpgradeResult.ExitCode
         if ($UpgradeResult.TimedOut) {
-            Write-Log "winget upgrade for $PackageId timed out after $(Get-TimeoutDescription -Result $UpgradeResult) and was terminated." -Level Error
+            Write-Log "winget upgrade for $PackageId timed out after $(Get-TimeoutDescription -Result $UpgradeResult); winget was terminated, but its installer may still be running and can block later MSI installs." -Level Error
             $script:TimedOutPhases["Winget"] = $true
         }
 
@@ -657,9 +685,16 @@ function Invoke-WingetExplicitUpgrades {
             $NoLongerApplicable.Add($PackageId)
             Write-Log "No applicable upgrade remains for $PackageId; continuing. Exit code: $WingetExitCode" -Level Info
         }
+        elseif (-not $IsRetry -and (Test-WingetInstallInProgressExitCode -ExitCode $WingetExitCode)) {
+            $Queue.Add($PackageId)
+            Write-Log "Another Windows Installer transaction blocked $PackageId; it will be retried after the remaining packages. Exit code: $WingetExitCode" -Level Warning
+        }
         else {
             $Failed.Add($PackageId)
-            if ($PackageId -eq "Spotify.Spotify" -and $WingetExitCode -eq -1978335146) {
+            if (Test-WingetInstallInProgressExitCode -ExitCode $WingetExitCode) {
+                Write-Log "Retry for $PackageId was blocked again by another Windows Installer transaction. Exit code: $WingetExitCode" -Level Warning
+            }
+            elseif ($PackageId -eq "Spotify.Spotify" -and $WingetExitCode -eq -1978335146) {
                 Write-Log "Explicit upgrade could not update $PackageId because its installer prohibits elevation; update it from a normal user session. Exit code: $WingetExitCode" -Level Warning
             }
             elseif ($WingetExitCode -eq -1978335145) {
@@ -858,7 +893,7 @@ function Get-SabnzbdProcessesAtPath {
 function Restore-SabnzbdUserProcessIfRequested {
     $MarkerNamePattern = "^{0}[0-9a-f]{{32}}\.marker$" -f [regex]::Escape($SabnzbdRestartMarkerPrefix)
     $RestartMarkers = @(Get-ChildItem `
-            -LiteralPath $LogDir `
+            -LiteralPath $SabnzbdRestartMarkerDir `
             -Filter "${SabnzbdRestartMarkerPrefix}*.marker" `
             -File `
             -Force `
@@ -950,7 +985,8 @@ function Update-UserContextWinget {
         $WingetLock = Enter-PackageUpdateFileLock -Path $WingetLockPath
         Write-Log "Acquired exclusive WinGet lock: $WingetLockPath" -Level Info
         $UserScopeIds = @(Get-WingetUserScopeUpgradeIds -WingetPath $WingetPath -ExcludePackageIds $WingetExcludeIds)
-        $PackageIds = @(Merge-UserContextWingetPackageIds -UserScopeUpgradeIds $UserScopeIds)
+        $PackageIds = @(Merge-UserContextWingetPackageIds -UserScopeUpgradeIds $UserScopeIds |
+                Where-Object { $WingetExcludeIds -notcontains $_ })
         $ExplicitResult = Invoke-WingetExplicitUpgrades -WingetPath $WingetPath -Source "winget" -PackageIds $PackageIds
 
         $script:Results.Winget.FailedPackages = @($ExplicitResult.Failed)
@@ -1211,7 +1247,8 @@ function Update-SabnzbdFromOfficialRelease {
                 -TaskName $UserWingetTaskName `
                 -ExpectedScriptPath $PSCommandPath
 
-            $RestartMarkerPath = Join-Path $LogDir ("{0}{1}.marker" -f `
+            [System.IO.Directory]::CreateDirectory($SabnzbdRestartMarkerDir) | Out-Null
+            $RestartMarkerPath = Join-Path $SabnzbdRestartMarkerDir ("{0}{1}.marker" -f `
                     $SabnzbdRestartMarkerPrefix, `
                     [guid]::NewGuid().ToString("N"))
             $MarkerText = "requestedAtUtc=$([datetime]::UtcNow.ToString('o'));target=$($Plan.TargetVersionText)"

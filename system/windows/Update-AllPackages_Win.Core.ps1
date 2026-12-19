@@ -20,6 +20,47 @@ function Test-WingetUserScopeExitCode {
     return $ExitCode -eq -1978335107
 }
 
+function Test-WingetInstallInProgressExitCode {
+    param(
+        [Parameter(Mandatory = $true)]
+        [int]$ExitCode
+    )
+
+    # 0x8A150102: the installer returned 1618, another Windows Installer
+    # transaction is already running.
+    return $ExitCode -eq -1978334974
+}
+
+function Wait-WindowsInstallerIdle {
+    # Windows Installer holds Global\_MSIExecute while a transaction runs. Killing
+    # winget does not end that transaction, because msiexec runs in the msiserver
+    # service, so later MSI installs fail with 1618 until it finishes.
+    param(
+        [ValidateRange(0, 86400)]
+        [int]$TimeoutSeconds = 600,
+        [ValidateRange(1, 300)]
+        [int]$PollSeconds = 10,
+        [string]$MutexName = "Global\_MSIExecute"
+    )
+
+    $Deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ($true) {
+        $Mutex = $null
+        try {
+            $Busy = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$Mutex)
+        }
+        catch [System.UnauthorizedAccessException] {
+            $Busy = $true
+        }
+        finally {
+            if ($Mutex) { $Mutex.Dispose() }
+        }
+        if (-not $Busy) { return $true }
+        if ([datetime]::UtcNow -ge $Deadline) { return $false }
+        Start-Sleep -Seconds $PollSeconds
+    }
+}
+
 function ConvertFrom-WingetUpgradeOutput {
     param(
         [Parameter(Mandatory = $true)]

@@ -99,6 +99,11 @@ try {
         -Condition (-not $UpdaterSource.Contains('$SabnzbdRestartMarkerPath = Join-Path')) `
         -Message "Updater retained a predictable elevated SABnzbd restart marker path."
     Assert-True `
+        -Condition ($UpdaterSource.Contains('$SabnzbdRestartMarkerDir = Join-Path $env:LOCALAPPDATA') -and
+            -not $UpdaterSource.Contains('Join-Path $LogDir ("{0}{1}.marker"') -and
+            -not $UpdaterSource.Contains("-LiteralPath `$LogDir ``")) `
+        -Message "SABnzbd restart markers were placed in the OneDrive log folder, where sync makes them reparse points the helper ignores."
+    Assert-True `
         -Condition ($UpdaterSource.Contains('[Environment+SpecialFolder]::ProgramFiles') -and
             $UpdaterSource.Contains('$Security.SetAccessRuleProtection($true, $false)')) `
         -Message "SABnzbd installer staging was not placed beneath a protected administrative root."
@@ -418,6 +423,29 @@ try {
         -Expected @("Spotify.Spotify") `
         -Actual @(Get-UserContextWingetPackageIds) `
         -Message "User-context Winget package allowlist was incorrect."
+
+    Assert-Equal -Expected $true -Actual (Test-WingetInstallInProgressExitCode -ExitCode -1978334974) -Message "Winget's install-in-progress (1618) exit code was not recognized."
+    Assert-Equal -Expected $false -Actual (Test-WingetInstallInProgressExitCode -ExitCode -1978334975) -Message "An unrelated installer failure was treated as install-in-progress."
+    $TestMutexName = "Local\Stuff.UpdateAllPackages.Test.$([guid]::NewGuid().ToString('N'))"
+    Assert-Equal -Expected $true -Actual (Wait-WindowsInstallerIdle -TimeoutSeconds 0 -MutexName $TestMutexName) -Message "An absent installer mutex was not treated as idle."
+    $HeldMutex = New-Object System.Threading.Mutex($false, $TestMutexName)
+    try {
+        Assert-Equal -Expected $false -Actual (Wait-WindowsInstallerIdle -TimeoutSeconds 0 -MutexName $TestMutexName) -Message "A held installer mutex was not treated as busy."
+    }
+    finally {
+        $HeldMutex.Dispose()
+    }
+    Assert-True `
+        -Condition ($UpdaterSource.Contains('"--include-unknown", "--silent",')) `
+        -Message "Explicit winget upgrades can stop on installer prompts because --silent is missing."
+    Assert-True `
+        -Condition ($UpdaterSource.Contains('(-not $IsRetry -and (Test-WingetInstallInProgressExitCode -ExitCode $WingetExitCode))') -and
+            $UpdaterSource.Contains('Wait-WindowsInstallerIdle -TimeoutSeconds 600')) `
+        -Message "Packages blocked by another Windows Installer transaction are not retried once after it finishes."
+    Assert-True `
+        -Condition ($UpdaterSource.Contains('$WingetExcludeIds = @("Corsair.iCUE.5", "Spotify.Spotify")') -and
+            $UpdaterSource.Contains('Where-Object { $WingetExcludeIds -notcontains $_ }')) `
+        -Message "Spotify is not excluded from both Winget discovery and the static user-context list."
 
     $WingetExecutionPlan = Split-WingetUpgradeIdsByContext -PackageIds @(
         "Cloudflare.cloudflared",
