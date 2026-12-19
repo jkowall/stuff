@@ -232,7 +232,8 @@ launch_interactive_terminal() {
 
     # A run waiting on its sudo prompt holds the lock; opening another Terminal would only leave an idle window.
     # Keep the pending marker so the retry job tries again once that run is gone.
-    if [ -e "$UPDATE_LOCK_FILE" ] && ! /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /usr/bin/true; then
+    if [ -e "$UPDATE_LOCK_FILE" ] && ! /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /usr/bin/true \
+        && ! clear_orphaned_update_lock; then
         log "Info" "Another package update run is already active. Not opening another Terminal."
         exit 0
     fi
@@ -413,6 +414,25 @@ run_phase() {
     return "$phase_status"
 }
 
+# The lock is a flock on fd 9, which every process the run starts inherits. A daemon started during a run (e.g.
+# `op daemon` from the 1password-cli cask upgrade) keeps that fd and holds the lock after the run ends, so every
+# later run would skip as a duplicate. When no holder is an updater run, replace the lock file: flock locks the
+# inode, so the orphan keeps a lock on a deleted file that blocks nothing. Returns 0 if it replaced the file.
+clear_orphaned_update_lock() {
+    [ -e "$UPDATE_LOCK_FILE" ] || return 1
+    local pid command holders=""
+    for pid in $(lsof -t "$UPDATE_LOCK_FILE" 2>/dev/null); do
+        command="$(ps -o command= -p "$pid" 2>/dev/null)" || continue
+        case "$command" in
+            *"${SCRIPT_NAME}"*) return 1 ;;
+        esac
+        holders="${holders:+${holders}, }${pid} ($(ps -o comm= -p "$pid" 2>/dev/null | sed 's#.*/##'))"
+    done
+    [ -n "$holders" ] || return 1
+    log "Warning" "Package update lock is held only by processes outside any update run: ${holders}. Replacing the lock file."
+    rm -f "$UPDATE_LOCK_FILE"
+}
+
 acquire_update_lock() {
     exec 9>"$UPDATE_LOCK_FILE"
     local open_status=$?
@@ -429,6 +449,11 @@ acquire_update_lock() {
             ;;
         75)
             exec 9>&-
+            if [ -z "${UPDATE_LOCK_RETRIED:-}" ] && clear_orphaned_update_lock; then
+                UPDATE_LOCK_RETRIED=1
+                acquire_update_lock
+                return $?
+            fi
             log "Warning" "Another package update run is already active. Skipping this run."
             return 2
             ;;

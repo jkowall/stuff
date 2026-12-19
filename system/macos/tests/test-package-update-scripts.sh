@@ -581,7 +581,8 @@ test_relaunch_skipped_while_locked() (
     : > "$UPDATE_LOCK_FILE"
     INTERACTIVE_MODE=1
 
-    /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" sleep 5 &
+    # The holder's command line names the updater, as a real run's does.
+    /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /bin/bash -c 'sleep 5' "${SCRIPT_NAME}-holder" &
     local holder_pid=$!
     sleep 1
 
@@ -595,6 +596,40 @@ test_relaunch_skipped_while_locked() (
     if grep -q "Relaunching in Terminal" "$LOG_FILE"; then
         fail "Terminal relaunched while another run held the lock"
     fi
+)
+
+test_orphaned_lock_replaced() (
+    source "$UPDATER_SCRIPT"
+
+    local fixture_dir="${TEST_ROOT}/orphaned lock"
+    mkdir -p "$fixture_dir"
+    LOG_FILE="${fixture_dir}/updater.log"
+    : > "$LOG_FILE"
+    UPDATE_LOCK_FILE="${fixture_dir}/update.lock"
+
+    # A live update run holds the lock: still a duplicate.
+    /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /bin/bash -c 'sleep 5' "${SCRIPT_NAME}-holder" &
+    local holder_pid=$!
+    sleep 1
+    local rc=0
+    ( acquire_update_lock ) || rc=$?
+    kill "$holder_pid" 2>/dev/null || true
+    wait "$holder_pid" 2>/dev/null || true
+    assert_eq "2" "$rc" "lock held by an update run"
+    assert_contains "$LOG_FILE" "already active"
+
+    # Only an orphan that inherited the fd (like op daemon) holds it: replace the file and take the lock.
+    : > "$LOG_FILE"
+    /bin/bash -c 'exec 9>"$1"; /usr/bin/lockf -s -t 0 9; exec sleep 5' orphan "$UPDATE_LOCK_FILE" &
+    holder_pid=$!
+    sleep 1
+    /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /usr/bin/true && fail "orphan fixture did not hold the lock"
+    rc=0
+    ( acquire_update_lock && /usr/bin/lockf -s -t 0 "$UPDATE_LOCK_FILE" /usr/bin/true && exit 9; exit 0 ) || rc=$?
+    kill "$holder_pid" 2>/dev/null || true
+    wait "$holder_pid" 2>/dev/null || true
+    assert_eq "0" "$rc" "orphaned lock replaced and held"
+    assert_contains "$LOG_FILE" "held only by processes outside any update run: ${holder_pid} (sleep)"
 )
 
 test_refresh_cached_script() (
@@ -917,6 +952,8 @@ test_mas_skipped_without_sudo
 printf 'PASS: mas skipped without sudo credentials\n'
 test_relaunch_skipped_while_locked
 printf 'PASS: no Terminal relaunch while another run holds the lock\n'
+test_orphaned_lock_replaced
+printf 'PASS: lock held only by an orphaned daemon is replaced\n'
 test_refresh_cached_script
 printf 'PASS: cached updater refresh from OneDrive, then GitHub\n'
 test_run_phase_messages
