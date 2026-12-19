@@ -307,11 +307,13 @@ MOCK
     assert_contains "$launchctl_calls" "$main_bootstrap"
     assert_not_contains "$launchctl_calls" "$pending_bootstrap"
 
-    # Login catch-up job: always installed, runs at load, carries --interactive in interactive mode.
+    # Catch-up job: always installed, runs at load and periodically, carries --interactive in interactive mode.
     local catchup_bootstrap="bootstrap"$'\t'"gui/${test_uid}"$'\t'"${CATCHUP_PLIST_PATH}"$'\t'
     /usr/bin/plutil -lint "$CATCHUP_PLIST_PATH" >/dev/null
     assert_contains "$CATCHUP_PLIST_PATH" "<string>--catch-up</string>"
     assert_contains "$CATCHUP_PLIST_PATH" "<key>RunAtLoad</key>"
+    assert_contains "$CATCHUP_PLIST_PATH" "<key>StartInterval</key>"
+    assert_contains "$CATCHUP_PLIST_PATH" "<integer>${CATCHUP_CHECK_INTERVAL_SECONDS}</integer>"
     assert_not_contains "$CATCHUP_PLIST_PATH" "<string>--interactive</string>"
     assert_contains "$launchctl_calls" "$catchup_bootstrap"
     assert_file_exists "$LAST_RUN_STAMP"
@@ -320,19 +322,43 @@ MOCK
     /usr/bin/plutil -lint "$CATCHUP_PLIST_PATH" >/dev/null
     assert_contains "$CATCHUP_PLIST_PATH" "<string>--interactive</string>"
 
-    # run.sh --catch-up: skip while the last run is recent, otherwise run the updater without --catch-up.
+    # run.sh --catch-up: run only when the latest Saturday 01:00 slot passed with no run since 12h before it.
     local args_file="${TEST_ROOT}/catchup-args"
     printf '#!/bin/bash\nprintf "%%s\\n" "$*" > "%s"\n' "$args_file" > "$CACHED_UPDATE_SCRIPT"
+    at() { date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s; }
+    stamp_at() { touch -t "$(date -j -f '%Y-%m-%d %H:%M:%S' "$1" +%Y%m%d%H%M.%S)" "$LAST_RUN_STAMP"; }
+    catchup_case() {
+        # <now> <stamp or "none"> <expect run|skip> <message> [runner args...]
+        local now="$1" stamp="$2" expect="$3" message="$4"
+        shift 4
+        rm -f "$args_file" "$CATCHUP_ATTEMPT_FILE"
+        if [ "$stamp" = "none" ]; then rm -f "$LAST_RUN_STAMP"; else stamp_at "$stamp"; fi
+        CATCHUP_NOW="$(at "$now")" /bin/bash "$RUNNER_PATH" --catch-up "$@"
+        if [ "$expect" = "run" ]; then
+            assert_file_exists "$args_file"
+        else
+            assert_file_absent "$args_file"
+        fi
+    }
+    # 2026-12-19 is a Saturday.
+    catchup_case "2026-12-19 08:07:00" "2026-12-12 01:00:05" run  "slot missed while asleep" --interactive
+    assert_eq "--interactive" "$(cat "$args_file")" "catch-up passes args through without --catch-up"
+    assert_contains "$LAUNCHD_LOG" "Catch-up: no run started for the Sat 2026-12-19 01:00 slot"
+    catchup_case "2026-12-19 08:07:00" "2026-12-19 01:00:05" skip "scheduled run happened"
+    catchup_case "2026-12-19 08:07:00" "2026-12-18 19:08:00" skip "manual run the evening before covers the slot"
+    catchup_case "2026-12-19 08:07:00" "2026-12-18 12:00:00" run  "run over 12h before the slot does not cover it"
+    catchup_case "2026-12-19 01:05:00" "2026-12-12 01:00:05" skip "grace period leaves the slot to the scheduled job"
+    catchup_case "2026-12-19 01:05:00" "2026-12-05 01:00:05" run  "grace period still catches up the previous week"
+    catchup_case "2026-12-19 00:30:00" "2026-12-12 01:00:05" skip "slot later today is not due"
+    catchup_case "2026-12-25 23:00:00" "2026-12-19 01:00:05" skip "Friday before the next slot is not due"
+    catchup_case "2027-01-04 09:00:00" "2026-12-19 01:00:05" run  "weeks off catches up once"
+    catchup_case "2026-12-19 08:07:00" none                  run  "no record of any run"
+    # Attempt throttle: the updater may exit before recording a run (Low Data Mode); retry after 6h, not every check.
+    catchup_case "2026-12-19 08:07:00" "2026-12-12 01:00:05" run  "first attempt"
     rm -f "$args_file"
-    touch "$LAST_RUN_STAMP"
-    /bin/bash "$RUNNER_PATH" --catch-up --interactive
+    CATCHUP_NOW="$(at "2026-12-19 08:37:00")" /bin/bash "$RUNNER_PATH" --catch-up
     assert_file_absent "$args_file"
-    touch -t "$(date -v-8d +%Y%m%d%H%M)" "$LAST_RUN_STAMP"
-    /bin/bash "$RUNNER_PATH" --catch-up --interactive
-    assert_eq "--interactive" "$(cat "$args_file")" "catch-up runs updater after a missed week"
-    assert_contains "$LAUNCHD_LOG" "Login catch-up"
-    rm -f "$args_file" "$LAST_RUN_STAMP"
-    /bin/bash "$RUNNER_PATH" --catch-up
+    CATCHUP_NOW="$(at "2026-12-19 14:07:00")" /bin/bash "$RUNNER_PATH" --catch-up
     assert_file_exists "$args_file"
 
     remove_schedule > "${TEST_ROOT}/remove.out"

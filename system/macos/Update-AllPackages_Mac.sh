@@ -28,7 +28,7 @@ LOG_FILE="${LOG_DIR}/${SCRIPT_NAME}_${MACHINE_NAME}_${TIMESTAMP}.log"
 INTERACTIVE_MODE=0
 PENDING_ONLY=0
 PENDING_FILE="${SCRIPT_DIR}/pending-interactive-update"
-# Read by the login catch-up job (see Setup-PackageUpdateTasks_Mac.sh) to detect a missed weekly run.
+# Read by the catch-up job (see Setup-PackageUpdateTasks_Mac.sh) to detect a missed weekly run.
 LAST_RUN_STAMP="${SCRIPT_DIR}/last-run-started"
 MACUPDATER_CLIENT="/Applications/MacUpdater.app/Contents/Resources/macupdater_client"
 MACUPDATER_SCAN_TIMEOUT_SECONDS=120

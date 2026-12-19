@@ -45,7 +45,7 @@ python3 -m unittest discover -v -p 'test_*.py'
 | `audit_apps.sh` | Audits installed GUI applications and identifies their source (Brew, MAS, or Manual). |
 | `sync_apps.sh` | Compares an audit file with local state and installs missing managed apps. |
 | `Update-AllPackages_Mac.sh` | Weekly updater for Homebrew, Mac App Store (`mas`), Claude Code, MacUpdater, generic npm packages, pipx apps when installed, and rustup. It tracks Codex alpha under `~/.local`, updates Anthropic's native Claude Code installation on its configured channel, and reports how Claude Desktop is updated. |
-| `Setup-PackageUpdateTasks_Mac.sh` | Installs/removes the macOS weekly launchd job for updates. A login catch-up job runs it at login if the last run started over 7 days ago (Mac was off). The cached copy refreshes itself from OneDrive, else GitHub. |
+| `Setup-PackageUpdateTasks_Mac.sh` | Installs/removes the macOS weekly launchd job for updates. A catch-up job checks at login and every 30 minutes (so also after wake) and runs it when the Saturday 1:00 AM slot passed with no run since 12 hours before it (Mac asleep or off; launchd does not reliably fire missed calendar jobs after sleep). The cached copy refreshes itself from OneDrive, else GitHub. |
 | `tests/test-package-update-scripts.sh` | Dependency-free offline regression tests for updater status, Claude Code handling, host-scoped log retention, and launchd rendering. |
 
 [`AI-Profiles.md`](macos/AI-Profiles.md) documents how work and personal Claude and Codex instances (Desktop and CLI) run side by side, and how `ccu` attributes and syncs their usage.

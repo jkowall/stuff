@@ -11,13 +11,27 @@ PENDING_PLIST_PATH="${PLIST_DIR}/com.jkowa.weekly-package-updates.pending.plist"
 PENDING_LABEL="com.jkowa.weekly-package-updates.pending"
 CATCHUP_PLIST_PATH="${PLIST_DIR}/com.jkowa.weekly-package-updates.catchup.plist"
 CATCHUP_LABEL="com.jkowa.weekly-package-updates.catchup"
-CATCHUP_MAX_AGE_SECONDS=$((7 * 24 * 60 * 60))
+# Weekly slot (launchd Weekday: 0 or 7 = Sunday, 6 = Saturday). The catch-up check uses the same values.
+SCHEDULE_WEEKDAY=6
+SCHEDULE_HOUR=1
+SCHEDULE_MINUTE=0
+# launchd does not reliably fire a StartCalendarInterval job that was missed while the Mac slept, so the catch-up
+# job runs at login and every CATCHUP_CHECK_INTERVAL_SECONDS (which also covers wake) and starts the updater when
+# the latest slot passed without a run.
+CATCHUP_CHECK_INTERVAL_SECONDS=1800
+# Wait this long after the slot so the scheduled job can start and record its own run.
+CATCHUP_GRACE_SECONDS=$((15 * 60))
+# A run that started up to this long before the slot (a manual run the evening before) counts for that slot.
+CATCHUP_EARLY_SECONDS=$((12 * 60 * 60))
+# Space out catch-up attempts when the updater exits before recording a run (e.g. Low Data Mode).
+CATCHUP_RETRY_SECONDS=$((6 * 60 * 60))
 LAUNCHD_LOG="${HOME}/Library/Logs/com.jkowa.weekly-package-updates.log"
 RUNNER_DIR="${HOME}/Library/Application Scripts/${LABEL}"
 RUNNER_PATH="${RUNNER_DIR}/run.sh"
 CACHED_UPDATE_SCRIPT="${RUNNER_DIR}/Update-AllPackages_Mac.sh"
 PENDING_FILE="${RUNNER_DIR}/pending-interactive-update"
 LAST_RUN_STAMP="${RUNNER_DIR}/last-run-started"
+CATCHUP_ATTEMPT_FILE="${RUNNER_DIR}/last-catchup-attempt"
 INTERACTIVE_MODE=0
 
 write_status() {
@@ -51,8 +65,9 @@ The default install is non-interactive and removes any pending retry job.
 Use --interactive to open Terminal when launchd triggers so you can enter
 sudo/app-specific passwords if required. Interactive installs also add a
 15-minute pending retry job for cases where Terminal cannot open until login/unlock.
-A login catch-up job runs the update at login when the last run started more than
-7 days ago (e.g. the Mac was shut down on Saturday at 1:00 AM).
+A catch-up job checks at login and every 30 minutes (so also soon after wake)
+and runs the update when the Saturday 1:00 AM slot passed with no run started
+since 12 hours before it (e.g. the Mac was asleep or off at 1:00 AM).
 EOF
 }
 
@@ -100,7 +115,7 @@ remove_schedule() {
     fi
 
     if [ -d "$RUNNER_DIR" ]; then
-        rm -f "$RUNNER_PATH" "$CACHED_UPDATE_SCRIPT" "$PENDING_FILE" "$LAST_RUN_STAMP"
+        rm -f "$RUNNER_PATH" "$CACHED_UPDATE_SCRIPT" "$PENDING_FILE" "$LAST_RUN_STAMP" "$CATCHUP_ATTEMPT_FILE"
         rmdir "$RUNNER_DIR" 2>/dev/null || true
         write_status "Success" "Removed local runner ${RUNNER_DIR}."
     fi
@@ -120,26 +135,56 @@ CACHED_SCRIPT="${CACHED_UPDATE_SCRIPT}"
 LOG_PATH="${LAUNCHD_LOG}"
 PENDING_FILE="${PENDING_FILE}"
 LAST_RUN_STAMP="${LAST_RUN_STAMP}"
+CATCHUP_ATTEMPT_FILE="${CATCHUP_ATTEMPT_FILE}"
+SCHEDULE_WEEKDAY=${SCHEDULE_WEEKDAY}
+SCHEDULE_HOUR=${SCHEDULE_HOUR}
+SCHEDULE_MINUTE=${SCHEDULE_MINUTE}
+CATCHUP_GRACE_SECONDS=${CATCHUP_GRACE_SECONDS}
+CATCHUP_EARLY_SECONDS=${CATCHUP_EARLY_SECONDS}
+CATCHUP_RETRY_SECONDS=${CATCHUP_RETRY_SECONDS}
+EOF
+    cat >> "$RUNNER_PATH" <<'EOF'
 
-if [ "\${1:-}" = "--run-pending" ] && [ ! -f "\$PENDING_FILE" ]; then
+if [ "${1:-}" = "--run-pending" ] && [ ! -f "$PENDING_FILE" ]; then
     exit 0
 fi
 
-# Login catch-up: run only when the last run started more than 7 days ago (the scheduled run was missed).
-if [ "\${1:-}" = "--catch-up" ]; then
+# Epoch of the scheduled slot on the day <days_back> days before <now>. date -v steps calendar days, so DST is fine.
+slot_epoch() {
+    local now="$1" days_back="$2" day
+    day="$(date -j -r "$now" -v-"${days_back}"d +%Y-%m-%d)"
+    date -j -f '%Y-%m-%d %H:%M:%S' "$(printf '%s %02d:%02d:00' "$day" "$SCHEDULE_HOUR" "$SCHEDULE_MINUTE")" +%s
+}
+
+# Catch-up (login and periodic, see Setup-PackageUpdateTasks_Mac.sh): run only when the latest weekly slot passed
+# without a run. CATCHUP_NOW overrides the clock for tests.
+if [ "${1:-}" = "--catch-up" ]; then
     shift
-    if [ -f "\$LAST_RUN_STAMP" ] && [ \$((\$(date +%s) - \$(stat -f %m "\$LAST_RUN_STAMP"))) -lt ${CATCHUP_MAX_AGE_SECONDS} ]; then
+    now="${CATCHUP_NOW:-$(date +%s)}"
+    days_back=$(( ($(date -r "$now" +%w) - SCHEDULE_WEEKDAY % 7 + 7) % 7 ))
+    slot="$(slot_epoch "$now" "$days_back")"
+    # Within the grace period (or slot still ahead today) the previous week's slot is the one to check.
+    if [ $((slot + CATCHUP_GRACE_SECONDS)) -gt "$now" ]; then
+        slot="$(slot_epoch "$now" $((days_back + 7)))"
+    fi
+    if [ -f "$LAST_RUN_STAMP" ] && [ "$(stat -f %m "$LAST_RUN_STAMP")" -ge $((slot - CATCHUP_EARLY_SECONDS)) ]; then
         exit 0
     fi
-    echo "\$(date '+%Y-%m-%d %H:%M:%S') Login catch-up: last scheduled update was missed. Running now." >> "\$LOG_PATH"
+    last_attempt="$(cat "$CATCHUP_ATTEMPT_FILE" 2>/dev/null || true)"
+    case "$last_attempt" in
+        ''|*[!0-9]*) ;;
+        *) [ $((now - last_attempt)) -ge "$CATCHUP_RETRY_SECONDS" ] || exit 0 ;;
+    esac
+    printf '%s\n' "$now" > "$CATCHUP_ATTEMPT_FILE" 2>/dev/null || true
+    echo "$(date '+%Y-%m-%d %H:%M:%S') Catch-up: no run started for the $(date -r "$slot" '+%a %Y-%m-%d %H:%M') slot. Running now." >> "$LOG_PATH"
 fi
 
-if [ ! -x "\$CACHED_SCRIPT" ]; then
-    echo "Error: cached updater is missing or not executable: \$CACHED_SCRIPT" >> "\$LOG_PATH"
+if [ ! -x "$CACHED_SCRIPT" ]; then
+    echo "Error: cached updater is missing or not executable: $CACHED_SCRIPT" >> "$LOG_PATH"
     exit 126
 fi
 
-exec /bin/bash "\$CACHED_SCRIPT" "\$@"
+exec /bin/bash "$CACHED_SCRIPT" "$@"
 EOF
 
     chmod 755 "$RUNNER_PATH"
@@ -173,11 +218,11 @@ ${runner_args}
     <key>StartCalendarInterval</key>
     <dict>
         <key>Weekday</key>
-        <integer>6</integer>
+        <integer>${SCHEDULE_WEEKDAY}</integer>
         <key>Hour</key>
-        <integer>1</integer>
+        <integer>${SCHEDULE_HOUR}</integer>
         <key>Minute</key>
-        <integer>0</integer>
+        <integer>${SCHEDULE_MINUTE}</integer>
     </dict>
     <key>StandardOutPath</key>
     <string>/dev/null</string>
@@ -236,6 +281,8 @@ ${runner_args}
     </array>
     <key>RunAtLoad</key>
     <true/>
+    <key>StartInterval</key>
+    <integer>${CATCHUP_CHECK_INTERVAL_SECONDS}</integer>
     <key>StandardOutPath</key>
     <string>/dev/null</string>
     <key>StandardErrorPath</key>
@@ -251,7 +298,7 @@ EOF
 
     write_status "Success" "Installed launchd job ${LABEL}."
     write_status "Info" "Schedule: Every Saturday at 1:00 AM"
-    write_status "Success" "Installed login catch-up job ${CATCHUP_LABEL} (runs at login if the last run is over 7 days old)."
+    write_status "Success" "Installed catch-up job ${CATCHUP_LABEL} (checks at login and every $((CATCHUP_CHECK_INTERVAL_SECONDS / 60)) minutes; runs if the Saturday slot was missed)."
     write_status "Info" "Plist: ${PLIST_PATH}"
     write_status "Info" "Runner: ${RUNNER_PATH}"
     write_status "Info" "Source script cached from: ${UPDATE_SCRIPT}"
