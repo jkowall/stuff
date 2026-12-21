@@ -8,11 +8,11 @@ Account emails, account and org UUIDs, the `ccu` endpoint and every token live o
 
 | Tool | Account | Launcher | State | Transcripts |
 |---|---|---|---|---|
-| Claude Desktop | work | `/Applications/Claude.app` | `~/Library/Application Support/Claude` | Code tab: `~/.claude/projects`. Cowork: `.../Claude/local-agent-mode-sessions` |
+| Claude Desktop | work | `~/Applications/Claude Work.app` → `~/.local/bin/claude-app-work` (opens `/Applications/Claude.app`) | `~/Library/Application Support/Claude` | Code tab: `~/.claude/projects`. Cowork: `.../Claude/local-agent-mode-sessions` |
 | Claude Desktop | personal | `~/Applications/Claude Personal.app` → `~/.local/bin/claude-app-personal` | `~/Library/Application Support/Claude-Personal` | Code tab: `~/.claude/projects` (shared). Cowork: `.../Claude-Personal/local-agent-mode-sessions` |
 | Claude Code CLI | work | `claude` | `~/.claude`, `~/.claude.json` | `~/.claude/projects` |
 | Claude Code CLI | personal | `claudep` alias, `~/.local/bin/claude-personal` | `~/.claude-personal` (holds its own `.claude.json`) | `~/.claude-personal/projects` |
-| Codex Desktop | work | `/Applications/ChatGPT.app` | `CODEX_HOME=~/.codex`; Electron `.../Codex` | `~/.codex/sessions`, `archived_sessions` |
+| Codex Desktop | work | `~/Applications/Codex Work.app` → `~/.local/bin/codex-app-work` (opens `/Applications/ChatGPT.app`) | `CODEX_HOME=~/.codex`; Electron `.../Codex` | `~/.codex/sessions`, `archived_sessions` |
 | Codex Desktop | personal | `~/Applications/Codex Personal.app` → `~/.local/bin/codex-app-personal` | `CODEX_HOME=~/.codex-personal`; Electron `.../Codex-Personal` | `~/.codex-personal/sessions`, `archived_sessions` |
 | Codex CLI | work | `codex` alias, `~/.local/bin/codex-work` | `~/.codex` | `~/.codex/sessions` |
 | Codex CLI | personal | `codexp` alias, `~/.local/bin/codex-personal` | `~/.codex-personal` | `~/.codex-personal/sessions` |
@@ -35,6 +35,9 @@ This is account and state isolation, not a security boundary. Everything runs as
 ### Launchers
 
 ```bash
+# ~/.local/bin/claude-app-work and codex-app-work (default state dirs, no env)
+exec /usr/bin/open -n -a /Applications/Claude.app      # or /Applications/ChatGPT.app
+
 # ~/.local/bin/claude-app-personal
 UDD="$HOME/Library/Application Support/Claude-Personal"
 CH="$HOME/.codex-personal"
@@ -56,10 +59,11 @@ alias codexp='codex-personal'
 alias codex='codex-work'
 ```
 
-`~/Applications/Claude Personal.app` and `Codex Personal.app` are minimal bundles whose `Contents/MacOS/launch` execs the matching script (`LSUIElement` set, so only the real app shows in the Dock).
+`~/Applications/Claude Work.app`, `Claude Personal.app`, `Codex Work.app` and `Codex Personal.app` are minimal bundles whose `Contents/MacOS/launch` execs the matching script (`LSUIElement` set, so only the real app shows in the Dock).
 
 ### Behaviors that are easy to get wrong
 
+- **Launch both Desktop profiles through the stubs, never the real app.** Each pair is one binary with one bundle ID (`com.anthropic.claudefordesktop`, and `com.openai.codex` for ChatGPT.app, which OpenAI renamed from Codex.app; its data folder is still `Codex`). Clicking the real app in the Dock, Spotlight or Finder while the other profile runs makes LaunchServices activate the running instance instead of starting one, so the work app seems not to launch and you land in personal. Every launcher uses `open -n`; if that profile is already running, Electron's single-instance lock (per user-data-dir) hands the launch to it. Pin the Work and Personal stubs in the Dock and unpin `Claude.app` and `ChatGPT.app`.
 - **Both Desktop instances write Code tab transcripts to `~/.claude/projects`.** Desktop starts its embedded `claude` with `CLAUDE_CODE_ENTRYPOINT=claude-desktop` and an injected `CLAUDE_CODE_OAUTH_TOKEN`, but no `CLAUDE_CONFIG_DIR`. Both instances therefore also run the hooks in `~/.claude/settings.json`, never `~/.claude-personal/settings.json`.
 - **Desktop records which account ran each Code tab session** in `claude-code-sessions/<accountUuid>/<orgUuid>/local_<id>.json`, naming the transcript's `cliSessionId`. That record is the only reliable way to split the shared folder by account.
 - **Codex called from Claude Code** (Codex plugin, originator `Claude Code`) uses whatever `CODEX_HOME` the Desktop instance passes. The personal launcher sets `~/.codex-personal`; work Desktop falls back to `~/.codex`. This only applies when Claude Personal is started through its launcher.
@@ -191,6 +195,7 @@ rm ~/Library/LaunchAgents/com.claude-usage.sync.personal.plist
 rm -rf ~/Library/Application\ Support/Claude-Personal ~/Library/Application\ Support/Codex-Personal
 rm -rf ~/.claude-personal ~/.codex-personal
 rm -rf ~/Applications/Claude\ Personal.app ~/Applications/Codex\ Personal.app
+# keep the Work stubs, or replace them with the real apps in the Dock
 rm -f ~/.local/bin/{claude,codex}-personal ~/.local/bin/{claude,codex}-app-personal
 # remove the claudep and codexp aliases from ~/.zshrc
 ```
