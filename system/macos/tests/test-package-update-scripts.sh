@@ -496,19 +496,23 @@ case "$*" in
     "info --cask --installed --json=v2")
         printf '%s' '{"casks":[{"token":"old","artifacts":[{"app":["Old.app"]}]},{"token":"selfupdated","artifacts":[{"app":[{"target":"SelfUpdated.app"}]}]},{"token":"gone","artifacts":[{"app":["Gone.app"]}]},{"token":"stuck","artifacts":[{"app":["Stuck.app"]}]},{"token":"pkgonly","artifacts":[{"pkg":["x.pkg"]}]}]}' ;;
     "upgrade --cask --greedy-auto-updates stuck") sleep 30 ;;
-    "upgrade --cask --greedy-auto-updates old") echo "upgraded old" ;;
+    "upgrade --cask --greedy-auto-updates old") cat > "${BREW_STDIN}"; echo "upgraded old" ;;
 esac
 BREW
     chmod +x "${bin_dir}/brew"
     export BREW_CALLS="${fixture_dir}/calls"
     : > "$BREW_CALLS"
+    export BREW_STDIN="${fixture_dir}/stdin"
     PATH="${bin_dir}:${PATH}"
     BREW_CASK_UPGRADE_TIMEOUT_SECONDS=1
     RUN_WITH_TIMEOUT_KILL_GRACE_SECONDS=1
 
     local rc=0
-    upgrade_brew_casks </dev/null >/dev/null 2>&1 || rc=$?
+    printf 'caller stdin\n' > "${fixture_dir}/caller-stdin"
+    upgrade_brew_casks <"${fixture_dir}/caller-stdin" >/dev/null 2>&1 || rc=$?
     assert_eq "2" "$rc" "A timed-out cask upgrade reports a timeout"
+    # A sudo prompt inside brew needs the caller's terminal, not the upgrade plan, on stdin.
+    assert_eq "caller stdin" "$(cat "$BREW_STDIN")" "Cask upgrades keep the caller's stdin"
     assert_contains "$BREW_CALLS" "upgrade --cask --greedy-auto-updates old"
     assert_contains "$BREW_CALLS" "upgrade --cask --greedy-auto-updates stuck"
     assert_not_contains "$BREW_CALLS" "upgrade --cask --greedy-auto-updates selfupdated"

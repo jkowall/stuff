@@ -564,7 +564,9 @@ upgrade_brew_casks() {
     local detail=""
     local latest=""
     local cask_rc=0
-    while IFS=$'\t' read -r action token detail latest; do
+    # Read the plan on fd 3 so brew keeps the terminal as stdin. Otherwise run_with_timeout sees no tty and uses
+    # timeout(1), whose background process group gets brew killed by SIGHUP at the sudo prompt.
+    while IFS=$'\t' read -r action token detail latest <&3; do
         case "$action" in
             stale)
                 result=$(( result > 1 ? result : 1 ))
@@ -590,7 +592,7 @@ upgrade_brew_casks() {
                 fi
                 ;;
         esac
-    done <<< "$plan"
+    done 3<<< "$plan"
 
     log "Info" "Homebrew casks: ${upgraded} upgraded, ${failed} failed."
     return "$result"
