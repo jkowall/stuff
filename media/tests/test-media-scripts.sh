@@ -40,13 +40,13 @@ case "$*" in
     *--cookies-from-browser*)
         while [ "$1" != "--cookies" ]; do shift; done
         printf '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tA\tyt\n.notyoutube.com\tTRUE\t/\tTRUE\t0\tB\tevil\n.bank.example\tTRUE\t/\tTRUE\t0\tC\tsecret\n' >"$2" ;;
-    *"--print filename"*) printf '%s\n1048576\n1:02\n' "$HOME/Movies/Downloads/Clip.mp4" ;;
+    *"--print filename"*) printf '%s\n1048576\n1:02\n' "$HOME/Downloads/Clip.mp4" ;;
     *-U*) ;;
     *soundcloud.com/gone*) exit 1 ;;
     *soundcloud.com*) ;;
     *)
         if [ -f "$STUB_DIR/fail-once" ]; then rm "$STUB_DIR/fail-once"; exit 1; fi
-        echo new >"$HOME/Movies/Downloads/Clip.mp4" ;;
+        echo new >"$HOME/Downloads/Clip.mp4" ;;
 esac
 STUB
 cat >"$ROOT/bin/curl" <<'STUB'
@@ -92,7 +92,7 @@ assert '[ "$EXIT" -eq 1 ] && [ ! -e "$WORK/-in/instagram/bad.jpg" ]' "photo fail
 
 # ---- download.sh: YouTube ----
 WORK="$ROOT"
-VIDEO="$HOME/Movies/Downloads"
+VIDEO="$HOME/Downloads"
 STATE="$HOME/Library/Application Support/media-download"
 run download.sh 'https://youtu.be/x' --mode video
 assert '[ "$EXIT" -eq 0 ] && [ -f "$VIDEO/Clip.mp4" ]' "downloads a video"
@@ -119,6 +119,7 @@ rm -f "${VIDEO:?}"/*
 touch "$VIDEO/Only.f137.mp4" "$VIDEO/Only.temp.mp4" "$VIDEO/z.webm.part"
 echo x >"$VIDEO/Done.mp4"; touch "$VIDEO/Done.f251-drc.webm"
 INPUT=y run download.sh --cleanup
+assert '[ "$(grep -c "Only.temp.mp4" <<<"$OUT")" -eq 1 ]' "a shared video/audio folder is scanned once"
 assert '[ "$(ls "$VIDEO" | tr "\n" " ")" = "Done.mp4 Only.f137.mp4 " ]' "an interrupted merge does not count as a merged copy"
 
 # ---- download.sh: Internet Archive ----

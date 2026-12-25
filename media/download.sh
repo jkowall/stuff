@@ -16,8 +16,8 @@
 #   --cleanup          List leftover fragments and partials, and offer to delete them.
 #
 # Folders (override with the environment variable):
-#   MEDIA_VIDEO_DIR    YouTube video.             Default ~/Movies/Downloads
-#   MEDIA_AUDIO_DIR    YouTube MP3 / SoundCloud.  Default ~/Music/Downloads
+#   MEDIA_VIDEO_DIR    YouTube video.             Default ~/Downloads
+#   MEDIA_AUDIO_DIR    YouTube MP3 / SoundCloud.  Default ~/Downloads
 #   Internet Archive items go to ~/Downloads/<item identifier>.
 #
 # Differences from the .ps1: only youtube.com cookies are kept, and they live in
@@ -30,8 +30,8 @@
 
 set -uo pipefail
 
-VIDEO_DIR="${MEDIA_VIDEO_DIR:-$HOME/Movies/Downloads}"
-AUDIO_DIR="${MEDIA_AUDIO_DIR:-$HOME/Music/Downloads}"
+VIDEO_DIR="${MEDIA_VIDEO_DIR:-$HOME/Downloads}"
+AUDIO_DIR="${MEDIA_AUDIO_DIR:-$HOME/Downloads}"
 STATE_DIR="$HOME/Library/Application Support/media-download"
 COOKIES="$STATE_DIR/cookies.txt"
 COOKIES_STAMP="$STATE_DIR/cookies.exported"
@@ -166,8 +166,9 @@ has_merged_copy() {
 }
 
 cleanup_leftovers() {
-    local dir file base total=0 delete=()
-    for dir in "$VIDEO_DIR" "$AUDIO_DIR"; do
+    local dir file base total=0 delete=() dirs=("$VIDEO_DIR")
+    [ "$AUDIO_DIR" = "$VIDEO_DIR" ] || dirs+=("$AUDIO_DIR")
+    for dir in "${dirs[@]}"; do
         for file in "$dir"/* "$dir"/.[!.]*; do
             [ -f "$file" ] || continue
             if is_partial "$file"; then
