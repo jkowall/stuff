@@ -53,6 +53,8 @@ if (-Not (Test-Path $instagramDir)) {
     New-Item -ItemType Directory -Path $instagramDir | Out-Null
 }
 
+$failed = 0
+
 # ---- Videos ----
 $videoFiles = Get-ChildItem -Path $Directory -Filter *.mp4 -File
 Write-Host "Found $($videoFiles.Count) video(s)."
@@ -72,6 +74,7 @@ foreach ($file in $videoFiles) {
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  -> $outputFile" -ForegroundColor Green
     } else {
+        $failed++
         Write-Warning "  FFmpeg failed on $($file.Name) (exit $LASTEXITCODE)"
     }
 }
@@ -82,21 +85,26 @@ Write-Host "Found $($photoFiles.Count) photo(s)."
 
 foreach ($file in $photoFiles) {
     $inputFile = $file.FullName
-    $outputFile = Join-Path $instagramDir ($file.BaseName + ".jpg")
+    # a.png and a.jpg would both become a.jpg, so keep the source extension when names clash
+    $sameName = @($photoFiles | Where-Object { $_.BaseName -eq $file.BaseName })
+    $outputName = if ($sameName.Count -gt 1) { "$($file.Name).jpg" } else { "$($file.BaseName).jpg" }
+    $outputFile = Join-Path $instagramDir $outputName
 
     Write-Host "Processing photo: $($file.Name)" -ForegroundColor Yellow
 
     & $FFmpegPath -y -i $inputFile `
-        -vf "scale=w=${PhotoLongEdge}:h=${PhotoLongEdge}:force_original_aspect_ratio=decrease:force_divisible_by=2" `
+        -vf "scale=w='min(${PhotoLongEdge},iw)':h='min(${PhotoLongEdge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" `
         -q:v $PhotoQuality -pix_fmt yuvj420p -frames:v 1 -update 1 `
         $outputFile
 
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  -> $outputFile" -ForegroundColor Green
     } else {
+        $failed++
         Write-Warning "  FFmpeg failed on $($file.Name) (exit $LASTEXITCODE)"
     }
 }
 
 Write-Host "--------------------------------------------------"
-Write-Host "Done. Instagram-ready files are in: $instagramDir" -ForegroundColor Cyan
+Write-Host "Done, $failed failed. Instagram-ready files are in: $instagramDir" -ForegroundColor Cyan
+if ($failed) { exit 1 }

@@ -54,6 +54,7 @@ if ($videoFiles.Count -eq 0) {
 
 Write-Host "Found $($videoFiles.Count) .mp4 file(s) to process."
 
+$failed = 0
 foreach ($file in $videoFiles) {
     $inputFilePath = $file.FullName
     $directory = $file.DirectoryName
@@ -72,7 +73,7 @@ foreach ($file in $videoFiles) {
     Write-Host "In directory: $directory"
 
     # FFmpeg video filter and arguments remain the same
-    $ffmpegVideoFilter = 'fps=30,scale=1080:1350:force_original_aspect_ratio=decrease,pad=1080:1350:(ow-iw)/2:(oh-ih)/2:color=black'
+    $ffmpegVideoFilter = 'fps=30,scale=1080:1350:force_original_aspect_ratio=decrease,pad=1080:1350:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p'
 
     # FFmpeg arguments
     $ffmpegArgs = @(
@@ -102,22 +103,26 @@ foreach ($file in $videoFiles) {
             
             # Rename the original file instead of moving it
             try {
-                Rename-Item -Path $inputFilePath -NewName $originalFileName -Force
+                Rename-Item -LiteralPath $inputFilePath -NewName $originalFileName -Force -ErrorAction Stop
                 Write-Host "Renamed original file to $originalFileName" -ForegroundColor Green
             }
             catch {
+                $failed++
                 Write-Error "Failed to rename original file to $originalFileName. Error: $($_.Exception.Message)"
             }
         } else {
+            $failed++
             Write-Warning "FFmpeg failed to convert $($file.Name). Exit Code: $($process.ExitCode)"
             Write-Warning "Check FFmpeg output for errors if it was visible, or run the command manually for more details."
         }
     }
     catch {
+        $failed++
         Write-Error "An error occurred while trying to run FFmpeg for $($file.Name). Error: $($_.Exception.Message)"
         Write-Error "Ensure FFmpeg path is correct and FFmpeg is working."
     }
 }
 
 Write-Host "--------------------------------------------------"
-Write-Host "Batch processing finished." -ForegroundColor Cyan
+Write-Host "Batch processing finished, $failed failed." -ForegroundColor Cyan
+if ($failed) { exit 1 }

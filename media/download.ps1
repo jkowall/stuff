@@ -45,7 +45,11 @@ $ErrorActionPreference = 'Continue'
 
 $music_dir   = "E:\vid\music"
 $listen_dir  = "D:\listen"
-$cookiesFile = Join-Path $PSScriptRoot "cookies.txt"
+# Session cookies stay on this PC: the script folder syncs to OneDrive
+$stateDir    = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "media-download"
+$cookiesFile = Join-Path $stateDir "cookies.txt"
+# yt-dlp rewrites cookies.txt on every run, so the export date needs its own file
+$cookiesStamp = Join-Path $stateDir "cookies.exported"
 $cookieMaxAgeDays = 14
 
 function Require-Tool([string]$name) {
@@ -55,14 +59,19 @@ function Require-Tool([string]$name) {
 }
 
 function Update-Cookies {
-    # Exports fresh YouTube cookies from the browser profile into cookies.txt.
+    # Exports fresh cookies from the browser profile and keeps only YouTube's in cookies.txt.
     Write-Host "Exporting cookies from $Browser (close the browser first if this fails)..."
+    [void][IO.Directory]::CreateDirectory($stateDir)
     $tmp = "$cookiesFile.new"
     Remove-Item $tmp -ErrorAction SilentlyContinue
     & yt-dlp.exe --cookies-from-browser $Browser --cookies $tmp --skip-download --no-warnings `
         --playlist-items 0 "https://www.youtube.com/" 2>&1 | Out-Null
-    if ((Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 200)) {
-        Move-Item $tmp $cookiesFile -Force
+    # yt-dlp exports every site's cookies
+    $kept = @(if (Test-Path $tmp) { Get-Content $tmp | Where-Object { $_ -match '^(#HttpOnly_)?([^\t]*\.)?youtube\.com\t' } })
+    if ($kept) {
+        [IO.File]::WriteAllLines($cookiesFile, [string[]](@('# Netscape HTTP Cookie File') + $kept))
+        Remove-Item $tmp
+        Set-Content $cookiesStamp (Get-Date -Format o)
         Write-Host "Cookies saved to $cookiesFile" -ForegroundColor Green
         return $true
     }
@@ -72,12 +81,13 @@ function Update-Cookies {
 }
 
 function Test-CookiesStale {
-    if (-not (Test-Path $cookiesFile)) { return $true }
-    return ((Get-Date) - (Get-Item $cookiesFile).LastWriteTime).TotalDays -gt $cookieMaxAgeDays
+    if (-not (Test-Path $cookiesFile) -or -not (Test-Path $cookiesStamp)) { return $true }
+    return ((Get-Date) - (Get-Item $cookiesStamp).LastWriteTime).TotalDays -gt $cookieMaxAgeDays
 }
 
 # Resilience flags shared by every yt-dlp call
 $common = @(
+    '--no-playlist',
     '--retries', 'infinite',
     '--fragment-retries', 'infinite',
     '--socket-timeout', '30',
@@ -164,7 +174,8 @@ function Save-InternetArchiveMedia([uri]$itemUri) {
                 Write-Host "Already verified: $($file.name)"
                 continue
             }
-            if (-not $Force -and (Read-Host "Overwrite '$target'? (y/N)") -notmatch '^(y|yes)$') { continue }
+            # -not (... -match) so that no input at all counts as "no"; -notmatch would overwrite
+            if (-not $Force -and -not ((Read-Host "Overwrite '$target'? (y/N)") -match '^(y|yes)$')) { continue }
         }
         $partial = Join-Path $parent "$([guid]::NewGuid().ToString('N')).part"
         try {
@@ -192,16 +203,19 @@ if ($RefreshCookies) {
 }
 
 # ---- Leftover scan: -Cleanup ----
+# name.part, name.ytdl, name.part-Frag12, and ffmpeg's unfinished name.temp.mp4
+$partialPattern = '\.(part|ytdl|temp)$|\.part-Frag\d+$|\.temp\.\w+$'
+
 function Get-Leftovers([string]$dir) {
     if (-not (Test-Path $dir)) { return }
     $files = Get-ChildItem -LiteralPath $dir -File -Force
     foreach ($f in $files) {
-        if ($f.Name -match '\.(part|ytdl|temp)$' -or $f.Name -match '\.part-Frag\d+$') {
+        if ($f.Name -match $partialPattern) {
             [pscustomobject]@{ File = $f; Kind = 'partial'; Safe = $false }
         } elseif ($f.Name -match '^(?<base>.+)\.f\d+\.\w+$') {
             $base = $Matches['base']
             $hasFinal = $files | Where-Object {
-                $_.Name -ne $f.Name -and $_.Name.StartsWith("$base.") -and $_.Name -notmatch '\.f\d+\.\w+$' -and $_.Name -notmatch '\.(part|ytdl|temp)$'
+                $_.Length -gt 0 -and $_.BaseName -eq $base -and $_.Extension -match '^\.(mp4|mkv|webm|mp3|m4a)$'
             }
             [pscustomobject]@{ File = $f; Kind = 'fragment'; Safe = [bool]$hasFinal }
         }
@@ -245,8 +259,14 @@ if ([uri]::TryCreate($url, [UriKind]::Absolute, [ref]$itemUri) -and
 # ---- SoundCloud ----
 if ($url -like "*soundcloud.com*") {
     Write-Host "SoundCloud URL detected."
-    Require-Tool scdl.exe
-    scdl.exe -l $url --onlymp3 --path $listen_dir
+    Require-Tool yt-dlp.exe
+    Require-Tool ffmpeg.exe
+    # Many tracks are AAC only, where scdl --onlymp3 downloads nothing and still exits 0.
+    # Takes the MP3 stream when there is one and converts otherwise.
+    $scArgs = @('--format', 'bestaudio[ext=mp3]/bestaudio/best', '--extract-audio', '--audio-format', 'mp3',
+        '--audio-quality', '0', '--no-mtime', '-o', "$listen_dir\%(playlist|)s\%(title)s.%(ext)s")
+    if ($Force) { $scArgs += '--force-overwrites' }
+    yt-dlp.exe @scArgs $url
     exit $LASTEXITCODE
 }
 
@@ -287,7 +307,7 @@ if ($Mode -eq 'Mp3') {
 
 # ---- Existing file check: compare and ask before overwriting ----
 $cookieArgs = @(); if (Test-Path $cookiesFile) { $cookieArgs = @('--cookies', $cookiesFile) }
-$info = & yt-dlp.exe @cookieArgs --no-warnings --print '%(filename)s|%(filesize_approx)s|%(duration)s' @ytArgs 2>$null |
+$info = & yt-dlp.exe @cookieArgs --no-warnings --no-playlist --print '%(filename)s|%(filesize_approx)s|%(duration)s' @ytArgs 2>$null |
     Select-Object -Last 1
 if ($info) {
     $parts = $info -split '\|'
@@ -310,7 +330,7 @@ if ($info) {
             Write-Host "-Force given, overwriting."
         } else {
             $ans = Read-Host "Overwrite? (y/N)"
-            if ($ans -notmatch '^(y|yes)$') { Write-Host "Skipped."; exit 0 }
+            if (-not ($ans -match '^(y|yes)$')) { Write-Host "Skipped."; exit 0 }
         }
         $ytArgs = @('--force-overwrites') + $ytArgs
     }
@@ -331,7 +351,7 @@ if ($code -eq 0 -and $target -and (Test-Path -LiteralPath $target)) {
     $dir = Split-Path $target
     $base = [IO.Path]::GetFileNameWithoutExtension($target)
     Get-ChildItem -LiteralPath $dir -File -Force | Where-Object {
-        $_.Name.StartsWith("$base.") -and ($_.Name -match '\.f\d+\.\w+$' -or $_.Name -match '\.(part|ytdl|temp)$')
+        $_.Name.StartsWith("$base.") -and ($_.Name -match '\.f\d+\.\w+$' -or $_.Name -match $partialPattern)
     } | ForEach-Object { Write-Host "Cleaning up $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force }
 }
 

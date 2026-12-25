@@ -213,6 +213,10 @@ git config commit.gpgsign true
 │   ├── Convert-Mp4ToIg.ps1           # Instagram video converter
 │   ├── instagram.ps1                 # Instagram re-encoder
 │   ├── download.ps1                  # YouTube/SoundCloud downloader
+│   ├── Convert-Mp4ToIg.sh            # macOS twin of Convert-Mp4ToIg.ps1
+│   ├── instagram.sh                  # macOS twin of instagram.ps1
+│   ├── download.sh                   # macOS twin of download.ps1
+│   ├── tests/test-media-scripts.sh   # Offline macOS media script tests
 │   └── push-torrents.sh              # Send .torrent files to seedbox watch dir, then delete
 ```
 
@@ -228,4 +232,5 @@ git config commit.gpgsign true
 - Run `/bin/bash backup/tests/test-settings-backup.sh` for the macOS settings backup (same cases, plus push rejection and `~`/`$HOME` expansion).
 - `backup/sabnzbd_backup.ps1 -Destination <scratch dir> -Keep 2` exercises backup, verification, and retention without touching the real backup folder
 - `system/Update-CloudflareDNS.ps1` makes live API calls; test with caution
-- Media scripts require FFmpeg, yt-dlp, and scdl installed
+- Run `/bin/bash media/tests/test-media-scripts.sh` for offline macOS media script coverage. The scripts must run on the system bash 3.2.
+- Media scripts require FFmpeg and yt-dlp installed

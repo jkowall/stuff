@@ -132,7 +132,11 @@ The Cloudflare dynamic DNS updater can install or remove its own daily Windows T
 |--------|-------------|
 | [`Convert-Mp4ToIg.ps1`](media/Convert-Mp4ToIg.ps1) | Batch converts MP4 files for Instagram (1080x1350 portrait format) using FFmpeg. |
 | [`instagram.ps1`](media/instagram.ps1) | Re-encodes videos for Instagram in a directory using FFmpeg. |
-| [`download.ps1`](media/download.ps1) | Downloads media from YouTube or SoundCloud using yt-dlp and scdl. |
+| [`download.ps1`](media/download.ps1) | Downloads media from YouTube, SoundCloud, or Internet Archive using yt-dlp and curl. |
+| [`Convert-Mp4ToIg.sh`](media/Convert-Mp4ToIg.sh) | macOS twin of `Convert-Mp4ToIg.ps1`. |
+| [`instagram.sh`](media/instagram.sh) | macOS twin of `instagram.ps1`. |
+| [`download.sh`](media/download.sh) | macOS twin of `download.ps1`. Saves to `~/Movies/Downloads` and `~/Music/Downloads`; override with `MEDIA_VIDEO_DIR` and `MEDIA_AUDIO_DIR`. |
+| [`test-media-scripts.sh`](media/tests/test-media-scripts.sh) | Offline tests for the macOS media scripts. |
 | [`push-torrents.sh`](media/push-torrents.sh) | Copies `.torrent` files (default `~/Downloads`) to a seedbox watch directory over `scp`, then deletes only the files that were sent. Destination defaults to `shell:watch/`; override with `PUSH_TORRENTS_DEST`. |
 
 ## Configuration
@@ -189,8 +193,8 @@ Backup actions use external JSON config files stored in your **Private repositor
 
 - **PowerShell 5.1+** (Windows scripts)
 - **FFmpeg** - Required for media conversion scripts
-- **yt-dlp** - Required for `download.ps1`
-- **scdl** - Required for SoundCloud downloads in `download.ps1`
+- **yt-dlp** - Required for `download.ps1` and `download.sh`
+- On macOS: `brew install ffmpeg yt-dlp`
 - **NanaZip/7-Zip** - Required for `plex_backup.ps1` and `wsl_backup.ps1`
 
 ## License
